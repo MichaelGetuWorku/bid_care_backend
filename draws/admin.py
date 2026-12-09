@@ -1,0 +1,230 @@
+from django.contrib import admin
+from django.db.models import Count
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+from django.utils.html import format_html
+
+from .announcements import AnnouncementError, send_announcement
+from .models import Announcement, Bid, Draw, Item, Notification, Order
+from .settlement import settle_draw
+
+
+@admin.register(Item)
+class ItemAdmin(admin.ModelAdmin):
+    list_display = ("photo", "name_en", "name_am", "has_amharic", "created_at")
+    list_display_links = ("photo", "name_en")
+    search_fields = ("name_en", "name_am")
+    readonly_fields = ("preview", "created_at", "updated_at")
+    fieldsets = (
+        ("English", {"fields": ("name_en", "description_en")}),
+        ("አማርኛ (Amharic)", {"fields": ("name_am", "description_am")}),
+        ("Photo", {"fields": ("image", "preview")}),
+    )
+
+    @admin.display(description="Photo")
+    def photo(self, obj):
+        if not obj.image:
+            return "—"
+        return format_html('<img src="{}" style="height:48px;border-radius:6px">', obj.image.url)
+
+    @admin.display(description="Current photo")
+    def preview(self, obj):
+        if not obj.image:
+            return "—"
+        return format_html('<img src="{}" style="max-height:220px;border-radius:8px">', obj.image.url)
+
+    @admin.display(boolean=True, description="Amharic")
+    def has_amharic(self, obj):
+        return bool(obj.name_am)
+
+
+@admin.register(Draw)
+class DrawAdmin(admin.ModelAdmin):
+    list_display = ("item", "draw_date", "fee", "status_label", "bid_count", "extensions", "winner", "is_published")
+    list_editable = ("is_published",)
+    list_filter = ("is_published", "draw_date")
+    search_fields = ("item__name_en", "item__name_am")
+    autocomplete_fields = ("item",)
+    date_hierarchy = "draw_date"
+    readonly_fields = ("winner", "winning_bid", "announced_at", "extensions", "created_at", "updated_at")
+    actions = ["publish_selected", "unpublish_selected", "settle_now"]
+    fieldsets = (
+        (None, {"fields": ("item", "fee", "draw_date", "is_published")}),
+        ("Result (set automatically when the draw is settled)", {
+            "fields": ("winner", "winning_bid", "announced_at", "extensions"),
+            "description": "The bid range is fixed for every draw: 0.01 – 100 ETB.",
+        }),
+        ("Info", {"classes": ("collapse",), "fields": ("created_at", "updated_at")}),
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(n_bids=Count("bids"))
+
+    @admin.display(description="Bids", ordering="n_bids")
+    def bid_count(self, obj):
+        return obj.n_bids
+
+    @admin.display(description="Status")
+    def status_label(self, obj):
+        return obj.status
+
+    @admin.action(description="Publish selected draws (visible in the bot)")
+    def publish_selected(self, request, queryset):
+        self.message_user(request, f"{queryset.update(is_published=True)} draw(s) published.")
+
+    @admin.action(description="Unpublish selected draws (hide from the bot)")
+    def unpublish_selected(self, request, queryset):
+        self.message_user(request, f"{queryset.update(is_published=False)} draw(s) unpublished.")
+
+    @admin.action(description="Settle selected draws now (only those whose time has passed)")
+    def settle_now(self, request, queryset):
+        won = extended = skipped = 0
+        for draw_id in queryset.values_list("id", flat=True):
+            outcome = settle_draw(draw_id).outcome
+            won, extended, skipped = won + (outcome == "won"), extended + (outcome == "extended"), skipped + (outcome == "skipped")
+        self.message_user(request, f"{won} settled with a winner, {extended} extended, {skipped} skipped (not due yet or already done).")
+
+
+@admin.register(Bid)
+class BidAdmin(admin.ModelAdmin):
+    """Sealed bids. Read-only: visible to staff only, never to other customers."""
+
+    list_display = ("draw", "customer", "amount", "fee", "created_at")
+    list_filter = ("draw", "created_at")
+    search_fields = ("customer__name", "customer__phone", "draw__item__name_en")
+    date_hierarchy = "created_at"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    """What winners owe. Staff can mark an order paid or cancelled; nothing else is editable."""
+
+    list_display = ("draw", "customer", "amount_due", "status", "created_at", "paid_at")
+    list_filter = ("status", "created_at")
+    search_fields = ("customer__name", "customer__phone", "draw__item__name_en")
+    readonly_fields = ("draw", "customer", "amount_due", "created_at", "paid_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    """The outbox: use it to see whether winners were told."""
+
+    list_display = ("created_at", "customer", "kind", "draw", "announcement", "status_label", "attempts", "last_error")
+    list_filter = ("kind", "created_at")
+    search_fields = ("customer__name", "customer__phone", "draw__item__name_en")
+
+    @admin.display(description="Status")
+    def status_label(self, obj):
+        return obj.status
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Announcement)
+class AnnouncementAdmin(admin.ModelAdmin):
+    """Messages to all customers or to selected ones. Save as a draft, check it, then use the action
+    **Send selected announcements now**. A sent announcement can no longer be changed."""
+
+    list_display = ("created_at", "headline", "audience", "has_image", "button", "state", "recipient_count")
+    list_filter = ("audience", "created_at")
+    search_fields = ("title_en", "text_en", "title_am", "text_am")
+    autocomplete_fields = ("recipients",)
+    actions = ["send_now"]
+    fieldsets = (
+        ("English", {"fields": ("title_en", "text_en")}),
+        ("አማርኛ (Amharic)", {"fields": ("title_am", "text_am")}),
+        ("Photo", {"fields": ("image", "preview")}),
+        ("Button (optional)", {"fields": ("button", "button_label_en", "button_label_am", "button_url")}),
+        ("Who gets it", {"fields": ("audience", "recipients")}),
+        ("Status", {"fields": ("sent_at", "recipient_count", "created_by", "created_at")}),
+    )
+
+    def get_readonly_fields(self, request, obj=None):
+        base = ("preview", "sent_at", "recipient_count", "created_by", "created_at")
+        if obj is not None and obj.is_sent:  # frozen: what was sent stays visible and unchanged
+            return base + ("title_en", "text_en", "title_am", "text_am", "image", "button", "button_label_en",
+                           "button_label_am", "button_url", "audience", "recipients")
+        return base
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+    def has_delete_permission(self, request, obj=None):
+        return obj is None or not obj.is_sent  # keep the record of what was sent
+
+    def _send_if_asked(self, request, obj):
+        """The "Save and SEND now" button on the edit page: the announcement is already saved, now send it."""
+        if "_send" not in request.POST:
+            return False
+        try:
+            people = send_announcement(obj.pk)
+            self.message_user(request, f"Sent: queued for {people} customer(s). The bot delivers it within seconds; "
+                                       "follow progress under Notifications.")
+        except AnnouncementError as e:
+            self.message_user(request, f"Saved as a draft, NOT sent: {e}", level="error")
+        return True
+
+    def response_add(self, request, obj, post_url_continue=None):
+        if self._send_if_asked(request, obj):
+            return HttpResponseRedirect(reverse("admin:draws_announcement_changelist"))
+        return super().response_add(request, obj, post_url_continue)
+
+    def response_change(self, request, obj):
+        if self._send_if_asked(request, obj):
+            return HttpResponseRedirect(reverse("admin:draws_announcement_changelist"))
+        return super().response_change(request, obj)
+
+    @admin.display(description="Message")
+    def headline(self, obj):
+        return obj.title_en or obj.text_en[:60]
+
+    @admin.display(boolean=True, description="Photo")
+    def has_image(self, obj):
+        return bool(obj.image)
+
+    @admin.display(description="State")
+    def state(self, obj):
+        return f"Sent {obj.sent_at:%Y-%m-%d %H:%M}" if obj.is_sent else "Draft"
+
+    @admin.display(description="Current photo")
+    def preview(self, obj):
+        if not obj or not obj.image:
+            return "—"
+        return format_html('<img src="{}" style="max-height:220px;border-radius:8px">', obj.image.url)
+
+    @admin.action(description="Send selected announcements now (cannot be undone)")
+    def send_now(self, request, queryset):
+        sent = people = 0
+        for a in queryset:
+            try:
+                people += send_announcement(a.pk)
+                sent += 1
+            except AnnouncementError as e:
+                self.message_user(request, f"“{a}”: {e}", level="warning")
+        if sent:
+            self.message_user(request, f"{sent} announcement(s) queued for {people} customer(s). "
+                                       "The bot delivers them within seconds; follow progress under Notifications.")

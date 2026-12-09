@@ -1,0 +1,7 @@
+Django>=5.2,<5.3
+django-ninja>=1.4,<2
+python-dotenv>=1.0
+dj-database-url>=2.2
+psycopg[binary]>=3.2
+Pillow>=10.0
+tzdata

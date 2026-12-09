@@ -1,0 +1,263 @@
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.db import models
+from django.utils import timezone
+
+from accounts.models import Customer
+from wallet.models import Transaction
+
+from .constants import BID_MAX, BID_MIN
+
+from .images import optimize_image
+
+
+class Item(models.Model):
+    """A prize/product (e.g. a perfume). The same item can be used in many draws."""
+
+    name_en = models.CharField("Name (English)", max_length=200)
+    name_am = models.CharField("Name (አማርኛ)", max_length=200, blank=True,
+                               help_text="Optional. If empty, the English name is shown.")
+    description_en = models.TextField("Description (English)", blank=True)
+    description_am = models.TextField("Description (አማርኛ)", blank=True,
+                                      help_text="Optional. If empty, the English description is shown.")
+    image = models.ImageField(upload_to="items/%Y/%m/", help_text="Product photo. It is resized automatically.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name_en"]
+
+    def __str__(self) -> str:
+        return self.name_en
+
+    def name_for(self, lang: str) -> str:
+        return self.name_am if lang == "am" and self.name_am else self.name_en
+
+    def description_for(self, lang: str) -> str:
+        return self.description_am if lang == "am" and self.description_am else self.description_en
+
+    def save(self, *args, **kwargs):
+        if self.image and not self.image._committed:  # a new upload: shrink it first
+            data, name = optimize_image(self.image)
+            self.image = ContentFile(data, name=name)
+        super().save(*args, **kwargs)
+
+
+class Draw(models.Model):
+    """One bidding round for an item."""
+
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="draws")
+    fee = models.DecimalField("Bid fee (ETB)", max_digits=10, decimal_places=2,
+                              help_text="Charged once per bid. Non-refundable.")
+    draw_date = models.DateTimeField("Draw date & time", help_text="Bidding closes at this time.")
+    is_published = models.BooleanField(default=False, help_text="Untick to hide it from the bot (draft).")
+    extensions = models.PositiveIntegerField(default=0, editable=False,
+                                             help_text="How many times the draw was extended (no unique bid)")
+
+    # Result: filled in automatically when the draw is settled (see settle_draws)
+    winner = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name="wins")
+    winning_bid = models.DecimalField("Winning bid (ETB)", max_digits=12, decimal_places=2, null=True, blank=True)
+    announced_at = models.DateTimeField("Announced at", null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-draw_date"]
+
+    def __str__(self) -> str:
+        return f"{self.item.name_en} · {timezone.localtime(self.draw_date):%Y-%m-%d %H:%M}"
+
+    @property
+    def phase(self) -> str:
+        """announced / open / closed (used by the API)."""
+        if self.announced_at:
+            return "announced"
+        return "open" if self.draw_date > timezone.now() else "closed"
+
+    @property
+    def status(self) -> str:
+        if self.announced_at:
+            return "Announced"
+        if not self.is_published:
+            return "Draft"
+        if self.draw_date > timezone.now():
+            return "Open"
+        return "Closed (awaiting result)"
+
+    def clean(self):
+        errors = {}
+        if self.fee is not None and self.fee < 0:
+            errors["fee"] = "The fee cannot be negative."
+        filled = [self.winner_id is not None, self.winning_bid is not None, self.announced_at is not None]
+        if any(filled) and not all(filled):
+            errors["announced_at"] = "Winner, winning bid and announcement time must be filled in together."
+        if self.winning_bid is not None and not (BID_MIN <= self.winning_bid <= BID_MAX):
+            errors["winning_bid"] = f"The winning bid must be between {BID_MIN} and {BID_MAX}."
+        if errors:
+            raise ValidationError(errors)
+
+
+class Bid(models.Model):
+    """A customer's sealed bid on a draw. One bid per customer per draw (enforced by the database)."""
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="bids")
+    draw = models.ForeignKey(Draw, on_delete=models.PROTECT, related_name="bids")
+    amount = models.DecimalField("Bid amount (ETB)", max_digits=12, decimal_places=2)
+    fee = models.DecimalField("Fee charged (ETB)", max_digits=10, decimal_places=2)
+    fee_transaction = models.OneToOneField(Transaction, null=True, blank=True, on_delete=models.PROTECT,
+                                           related_name="bid", help_text="Empty only for zero-fee draws")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["customer", "draw"], name="one_bid_per_customer_per_draw"),
+            models.CheckConstraint(condition=models.Q(amount__gte=Decimal("0.01")), name="bid_amount_min_0_01"),
+        ]
+        indexes = [models.Index(fields=["draw", "amount"])]  # for finding the lowest unique bid
+
+    def __str__(self) -> str:
+        return f"{self.customer} → {self.draw}: {self.amount}"
+
+
+class Order(models.Model):
+    """What a winner owes: created when a draw is settled. The winner pays exactly their winning bid."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Awaiting payment"
+        PAID = "paid", "Paid"
+        CANCELLED = "cancelled", "Cancelled"
+
+    draw = models.OneToOneField(Draw, on_delete=models.PROTECT, related_name="order")
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="orders")
+    amount_due = models.DecimalField("Amount due (ETB)", max_digits=12, decimal_places=2)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.customer} owes {self.amount_due} for {self.draw}"
+
+
+class Notification(models.Model):
+    """A message waiting to be sent to a customer through the bot (an outbox).
+
+    The bot fetches pending notifications, sends them and reports back, so a message is
+    never lost if the bot is offline: it simply stays pending until it is delivered."""
+
+    class Kind(models.TextChoices):
+        WON = "won", "You won"
+        LOST = "lost", "Result announced (not won)"
+        EXTENDED = "extended", "Draw extended"
+        ANNOUNCEMENT = "announcement", "Announcement (message from staff)"
+
+    MAX_ATTEMPTS = 5
+
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="notifications")
+    draw = models.ForeignKey(Draw, null=True, blank=True, on_delete=models.CASCADE, related_name="notifications",
+                             help_text="Empty for announcements")
+    announcement = models.ForeignKey("Announcement", null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="notifications")
+    kind = models.CharField(max_length=15, choices=Kind.choices)
+    payload = models.JSONField(default=dict, help_text="Values used to write the message")
+    created_at = models.DateTimeField(auto_now_add=True)
+    claimed_at = models.DateTimeField(null=True, blank=True, help_text="When the bot last picked it up")
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        indexes = [models.Index(fields=["delivered_at", "failed_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} → {self.customer} ({self.status})"
+
+    @property
+    def status(self) -> str:
+        if self.delivered_at:
+            return "delivered"
+        return "failed" if self.failed_at else "pending"
+
+
+class Announcement(models.Model):
+    """A message from staff to ALL customers or to selected ones, with an optional photo and button.
+
+    Sending it (admin action) copies it into one Notification per customer, so the bot delivers it
+    through the same outbox as the draw results. After sending, the announcement is frozen."""
+
+    class Audience(models.TextChoices):
+        ALL = "all", "All customers"
+        SELECTED = "selected", "Selected customers only"
+
+    class Button(models.TextChoices):
+        NONE = "none", "No button"
+        URL = "url", "Open a web link"
+        DRAWS = "open_draws", "Open the open draws (New Bids)"
+        BIDS = "open_bids", "Open the customer's bids"
+        WALLET = "open_wallet", "Open the wallet"
+        ORDERS = "open_orders", "Open the customer's orders"
+
+    # Telegram allows 1024 characters in a photo caption
+    TEXT_MAX = 1000
+
+    title_en = models.CharField("Title (English)", max_length=100, blank=True, help_text="Optional bold first line.")
+    title_am = models.CharField("Title (አማርኛ)", max_length=100, blank=True, help_text="Optional. Empty: English is used.")
+    text_en = models.TextField("Message (English)", max_length=TEXT_MAX)
+    text_am = models.TextField("Message (አማርኛ)", max_length=TEXT_MAX, blank=True,
+                               help_text="Optional. Empty: the English message is sent to Amharic customers too.")
+    image = models.ImageField(upload_to="announcements/%Y/%m/", blank=True,
+                              help_text="Optional photo. It is resized automatically.")
+
+    button = models.CharField(max_length=15, choices=Button.choices, default=Button.NONE)
+    button_label_en = models.CharField("Button text (English)", max_length=40, blank=True)
+    button_label_am = models.CharField("Button text (አማርኛ)", max_length=40, blank=True,
+                                       help_text="Optional. Empty: English is used.")
+    button_url = models.URLField("Web link", blank=True, help_text="Only for 'Open a web link'. Must start with https://")
+
+    audience = models.CharField(max_length=10, choices=Audience.choices, default=Audience.ALL)
+    recipients = models.ManyToManyField(Customer, blank=True, related_name="announcements",
+                                        help_text="Only used when the audience is 'Selected customers only'.")
+
+    created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    recipient_count = models.PositiveIntegerField(default=0, editable=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title_en or self.text_en[:40]} ({'sent' if self.sent_at else 'draft'})"
+
+    @property
+    def is_sent(self) -> bool:
+        return self.sent_at is not None
+
+    def clean(self):
+        errors = {}
+        if self.button == self.Button.NONE:
+            pass
+        else:
+            if not self.button_label_en:
+                errors["button_label_en"] = "Write the button text."
+            if self.button == self.Button.URL:
+                if not self.button_url.lower().startswith("https://"):
+                    errors["button_url"] = "A web link starting with https:// is required for this button."
+            elif self.button_url:
+                errors["button_url"] = "Leave empty: this button does not open a web link."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.image and not self.image._committed:
+            data, name = optimize_image(self.image)
+            self.image = ContentFile(data, name=name)
+        super().save(*args, **kwargs)

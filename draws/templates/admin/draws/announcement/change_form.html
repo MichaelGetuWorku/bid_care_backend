@@ -1,0 +1,10 @@
+{% extends "admin/change_form.html" %}
+{% block submit_buttons_bottom %}
+{{ block.super }}
+{% if not original.sent_at %}
+<div class="submit-row">
+  <input type="submit" name="_send" value="Save and SEND now"
+         onclick="return confirm('Send this announcement to the chosen customers now? This cannot be undone.');">
+</div>
+{% endif %}
+{% endblock %}
