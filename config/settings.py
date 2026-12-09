@@ -20,6 +20,16 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
 
+# Render sets RENDER_EXTERNAL_HOSTNAME (e.g. bid-care-backend.onrender.com): allow it automatically, and
+# trust it for the admin login form, which Django checks over https. Render's proxy speaks http to us and
+# tells us the original scheme in X-Forwarded-Proto.
+RENDER_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
+if RENDER_HOST:
+    if RENDER_HOST not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(RENDER_HOST)
+    CSRF_TRUSTED_ORIGINS = [f"https://{RENDER_HOST}"]
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # Shared secret that the Telegram bot sends with every request. If it is empty,
 # the API refuses every request (it never runs unprotected).
 BOT_API_KEY = os.environ.get("BOT_API_KEY", "")
