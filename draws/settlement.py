@@ -15,6 +15,7 @@ from django.utils import timezone
 from accounts.models import Customer
 
 from .models import Bid, Draw, Notification, Order
+from .offers import make_offers
 
 
 @dataclass
@@ -47,9 +48,18 @@ def settle_draw(draw_id: int) -> Settlement:
             Order.objects.create(draw=draw, customer=winning.customer, amount_due=amount)
             notes = [Notification(customer=winning.customer, draw=draw, kind=Notification.Kind.WON,
                                   payload={**titles, "amount": f"{amount:.2f}"})]
-            notes += [Notification(customer=b.customer, draw=draw, kind=Notification.Kind.LOST,
-                                   payload={**titles, "your_bid": f"{b.amount:.2f}", "winning_bid": f"{amount:.2f}"})
-                      for b in bids.exclude(pk=winning.pk).select_related("customer")]
+            losers = list(bids.exclude(pk=winning.pk).select_related("customer"))
+            offers = make_offers(draw, [b.customer for b in losers])  # {customer_id: offer}, empty without a price
+            for b in losers:
+                extra = {}
+                offer = offers.get(b.customer_id)
+                if offer:
+                    extra = {"offer_id": offer.id, "offer_price": f"{offer.price:.2f}",
+                             "list_price": f"{offer.list_price:.2f}", "discount": offer.discount_percent,
+                             "offer_expires": offer.expires_at.isoformat()}
+                notes.append(Notification(customer=b.customer, draw=draw, kind=Notification.Kind.LOST,
+                                          payload={**titles, "your_bid": f"{b.amount:.2f}",
+                                                   "winning_bid": f"{amount:.2f}", **extra}))
             Notification.objects.bulk_create(notes)
             return Settlement(draw.id, "won", winning.customer, amount, None, len(notes))
 

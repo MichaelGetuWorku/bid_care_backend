@@ -164,7 +164,7 @@ class DemoDepositIn(Schema):
 class TransactionOut(Schema):
     """One line of the wallet ledger. Negative amounts are money leaving (fees)."""
     id: int
-    kind: str = Field(..., description="deposit, bid_fee or adjustment")
+    kind: str = Field(..., description="deposit, bid_fee, purchase or adjustment")
     amount: str
     note: str
     created_at: datetime
@@ -229,7 +229,7 @@ class NotificationOut(Schema):
     id: int
     telegram_id: int
     language: str = Field(..., description="The customer's language: en or am")
-    kind: str = Field(..., description="won, lost, extended or announcement")
+    kind: str = Field(..., description="won, lost, extended, announcement, deposit_approved or deposit_rejected")
     payload: Dict[str, Any]
     model_config = example({"id": 55, "telegram_id": 123456789, "language": "am", "kind": "won",
                             "payload": {"title_en": "Luxury Perfume 100 ml", "title_am": "ቅንጡ ሽቶ 100 ሚሊ", "amount": "3.47"}})
@@ -245,3 +245,50 @@ class NotificationResultIn(Schema):
 class OkOut(Schema):
     ok: bool
     model_config = example({"ok": True})
+
+
+# ----------------------------------------------------------------------------- deposits (Telebirr + receipt)
+class PaymentInfoOut(Schema):
+    """Where the customer sends money. `telebirr_number` is empty until staff fill it in."""
+    telebirr_number: str
+    account_name: str
+    note: str = Field(..., description="Extra instruction in the requested language (may be empty)")
+    model_config = example({"telebirr_number": "0911000000", "account_name": "BIDCare", "note": ""})
+
+
+class DepositOut(Schema):
+    id: int
+    amount: str
+    status: str = Field(..., description="pending, approved or rejected")
+    reject_reason: str
+    created_at: datetime
+    reviewed_at: Optional[datetime]
+    model_config = example({"id": 4, "amount": "200.00", "status": "pending", "reject_reason": "",
+                            "created_at": "2026-12-03T07:20:00Z", "reviewed_at": None})
+
+
+# ----------------------------------------------------------------------------- second-chance offers
+class OfferOut(Schema):
+    """A discounted chance to buy an item the customer bid on and did not win."""
+    id: int
+    draw_id: int
+    title: str
+    image: Optional[str]
+    list_price: str
+    discount_percent: int
+    price: str = Field(..., description="What the customer pays (list price minus the discount)")
+    state: str = Field(..., description="open, expired, purchased (bought, waiting for delivery) or delivered")
+    expires_at: datetime
+    model_config = example({"id": 9, "draw_id": 3, "title": "Luxury Perfume 100 ml", "image": None,
+                            "list_price": "2000.00", "discount_percent": 10, "price": "1800.00", "state": "open",
+                            "expires_at": "2026-12-06T15:00:00Z"})
+
+
+class BuyOfferIn(Schema):
+    telegram_id: int = Field(..., gt=0)
+    model_config = example({"telegram_id": 123456789})
+
+
+class BuyOfferOut(Schema):
+    offer: OfferOut
+    balance: str = Field(..., description="Wallet balance after paying")

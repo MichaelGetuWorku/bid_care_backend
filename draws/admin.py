@@ -5,13 +5,15 @@ from django.urls import reverse
 from django.utils.html import format_html
 
 from .announcements import AnnouncementError, send_announcement
-from .models import Announcement, Bid, Draw, Item, Notification, Order
+from django.utils import timezone
+
+from .models import Announcement, Bid, Draw, Item, Notification, Order, SecondChanceOffer
 from .settlement import settle_draw
 
 
 @admin.register(Item)
 class ItemAdmin(admin.ModelAdmin):
-    list_display = ("photo", "name_en", "name_am", "has_amharic", "created_at")
+    list_display = ("photo", "name_en", "name_am", "price", "has_amharic", "created_at")
     list_display_links = ("photo", "name_en")
     search_fields = ("name_en", "name_am")
     readonly_fields = ("preview", "created_at", "updated_at")
@@ -19,6 +21,9 @@ class ItemAdmin(admin.ModelAdmin):
         ("English", {"fields": ("name_en", "description_en")}),
         ("አማርኛ (Amharic)", {"fields": ("name_am", "description_am")}),
         ("Photo", {"fields": ("image", "preview")}),
+        ("Second chance", {"fields": ("price",), "description":
+            "Regular price. After a draw, customers who bid and did not win can buy this item at a discount "
+            "(10% by default) of this price. Leave empty to offer nothing."}),
     )
 
     @admin.display(description="Photo")
@@ -228,3 +233,36 @@ class AnnouncementAdmin(admin.ModelAdmin):
         if sent:
             self.message_user(request, f"{sent} announcement(s) queued for {people} customer(s). "
                                        "The bot delivers them within seconds; follow progress under Notifications.")
+
+
+@admin.register(SecondChanceOffer)
+class SecondChanceOfferAdmin(admin.ModelAdmin):
+    """Discounted offers to people who did not win. When one is bought, deliver the item and mark it delivered."""
+
+    list_display = ("created_at", "customer", "draw", "list_price", "price", "state_label", "expires_at", "purchased_at")
+    list_filter = ("status", "created_at")
+    search_fields = ("customer__name", "customer__phone", "draw__item__name_en")
+    actions = ["mark_delivered"]
+    date_hierarchy = "created_at"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("customer", "draw__item")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False  # view-only; use the action to mark delivery
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="State")
+    def state_label(self, obj):
+        return obj.state.capitalize()
+
+    @admin.action(description="Mark selected bought offers as delivered")
+    def mark_delivered(self, request, queryset):
+        n = queryset.filter(status=SecondChanceOffer.Status.PURCHASED).update(
+            status=SecondChanceOffer.Status.DELIVERED, delivered_at=timezone.now())
+        self.message_user(request, f"{n} offer(s) marked as delivered.")

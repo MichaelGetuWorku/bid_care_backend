@@ -9,6 +9,7 @@ from .bids import router as bids_router
 from .customers import router as customers_router
 from .draws import router as draws_router
 from .errors import ApiError
+from .offers import router as offers_router
 from .notifications import router as notifications_router
 from .schemas import HealthOut
 from .wallet import router as wallet_router
@@ -38,7 +39,7 @@ The API behind the **BIDCare Telegram bot**: customers, draws, bids, the wallet,
 * **Errors** are JSON: `{"code": "ALREADY_BID", "message": "...", ...extra fields}`. The bot translates the **code**; the message is English for developers.
 
 ### Typical flow
-`register` → `draws/open` → `bids/place` → *(the draw closes, the winner is picked, messages are queued)* → `notifications/pending` → `notifications/{id}/result` → `customers/{id}/orders`
+`register` → `wallet/payment-info` → `wallet/{id}/deposits` *(staff approve the receipt)* → `draws/open` → `bids/place` → *(the draw closes, the winner is picked, messages are queued)* → `notifications/pending` → `notifications/{id}/result` → `customers/{id}/orders`, `offers/{id}` (10% second chance for those who did not win)
 
 The lowest amount that **exactly one** customer entered wins (bids 2, 2, 4, 5, 5 → **4** wins). If nobody is unique the draw is extended.
 """
@@ -65,6 +66,7 @@ api.add_router("/draws", draws_router)
 api.add_router("/wallet", wallet_router)
 api.add_router("/bids", bids_router)
 api.add_router("/notifications", notifications_router)
+api.add_router("/offers", offers_router)
 
 
 @api.exception_handler(ApiError)

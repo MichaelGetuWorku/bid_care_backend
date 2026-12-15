@@ -23,6 +23,9 @@ class Item(models.Model):
     description_am = models.TextField("Description (አማርኛ)", blank=True,
                                       help_text="Optional. If empty, the English description is shown.")
     image = models.ImageField(upload_to="items/%Y/%m/", help_text="Product photo. It is resized automatically.")
+    price = models.DecimalField("Regular price (ETB)", max_digits=12, decimal_places=2, null=True, blank=True,
+                                help_text="What the item normally costs. Customers who do not win a draw can buy "
+                                          "it at a discount of this price. Leave empty to offer no second chance.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -145,6 +148,47 @@ class Order(models.Model):
         return f"{self.customer} owes {self.amount_due} for {self.draw}"
 
 
+class SecondChanceOffer(models.Model):
+    """After a draw is settled, everyone who bid and did not win may buy the item at a discount.
+
+    Created by settlement for each losing bidder (only when the item has a regular price). The price is
+    frozen at that moment. Buying takes the price from the wallet (one PURCHASE ledger entry)."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Available"
+        PURCHASED = "purchased", "Bought - to deliver"
+        DELIVERED = "delivered", "Delivered"
+
+    draw = models.ForeignKey(Draw, on_delete=models.PROTECT, related_name="offers")
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="offers")
+    list_price = models.DecimalField("Regular price (ETB)", max_digits=12, decimal_places=2)
+    discount_percent = models.PositiveSmallIntegerField(default=10)
+    price = models.DecimalField("Offer price (ETB)", max_digits=12, decimal_places=2)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    expires_at = models.DateTimeField()
+    purchase_transaction = models.OneToOneField(Transaction, null=True, blank=True, on_delete=models.PROTECT,
+                                                related_name="offer", editable=False)
+    purchased_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [models.UniqueConstraint(fields=["draw", "customer"], name="one_offer_per_customer_per_draw")]
+
+    def __str__(self) -> str:
+        return f"{self.customer} can buy {self.draw.item.name_en} for {self.price}"
+
+    @property
+    def is_expired(self) -> bool:
+        return self.status == self.Status.OPEN and self.expires_at <= timezone.now()
+
+    @property
+    def state(self) -> str:
+        """open, expired, purchased or delivered."""
+        return "expired" if self.is_expired else self.status
+
+
 class Notification(models.Model):
     """A message waiting to be sent to a customer through the bot (an outbox).
 
@@ -156,6 +200,8 @@ class Notification(models.Model):
         LOST = "lost", "Result announced (not won)"
         EXTENDED = "extended", "Draw extended"
         ANNOUNCEMENT = "announcement", "Announcement (message from staff)"
+        DEPOSIT_APPROVED = "deposit_approved", "Deposit approved"
+        DEPOSIT_REJECTED = "deposit_rejected", "Deposit rejected"
 
     MAX_ATTEMPTS = 5
 
@@ -164,7 +210,7 @@ class Notification(models.Model):
                              help_text="Empty for announcements")
     announcement = models.ForeignKey("Announcement", null=True, blank=True, on_delete=models.SET_NULL,
                                      related_name="notifications")
-    kind = models.CharField(max_length=15, choices=Kind.choices)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
     payload = models.JSONField(default=dict, help_text="Values used to write the message")
     created_at = models.DateTimeField(auto_now_add=True)
     claimed_at = models.DateTimeField(null=True, blank=True, help_text="When the bot last picked it up")

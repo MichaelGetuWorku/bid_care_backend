@@ -36,6 +36,9 @@ BOT_API_KEY = os.environ.get("BOT_API_KEY", "")
 
 # When nobody has a unique bid, the draw is extended by this many hours.
 DRAW_EXTENSION_HOURS = int(os.environ.get("DRAW_EXTENSION_HOURS", "24"))
+# Second chance: customers who did not win may buy the item at this discount, for this many hours.
+SECOND_CHANCE_DISCOUNT_PERCENT = int(os.environ.get("SECOND_CHANCE_DISCOUNT_PERCENT", "10"))
+SECOND_CHANCE_HOURS = int(os.environ.get("SECOND_CHANCE_HOURS", "72"))
 
 # `runserver` also settles due draws (development convenience). On by default only while DEBUG=1.
 # In production run `python manage.py settle_draws` from cron or a timer instead.
