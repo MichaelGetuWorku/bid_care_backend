@@ -1,0 +1,63 @@
+"""Second chance: customers who did not win can buy the item from us at a discount.
+
+Offers are created when a draw is settled. Buying is one database transaction: the wallet is charged
+and the offer is marked bought together, or nothing changes."""
+from datetime import timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+from accounts.models import Customer
+from wallet.models import Transaction
+from wallet.services import CENT, get_balance
+
+from .models import Draw, SecondChanceOffer
+from .services import BidError
+
+
+def offer_price(list_price: Decimal, percent: int) -> Decimal:
+    return (list_price * (Decimal(100) - percent) / Decimal(100)).quantize(CENT)
+
+
+def make_offers(draw: Draw, customers) -> dict:
+    """One offer per customer. Returns {customer_id: offer}; empty if the item has no regular price."""
+    list_price = draw.item.price
+    if not list_price or list_price <= 0 or not customers:
+        return {}
+    pct = settings.SECOND_CHANCE_DISCOUNT_PERCENT
+    expires = timezone.now() + timedelta(hours=settings.SECOND_CHANCE_HOURS)
+    price = offer_price(list_price, pct)
+    SecondChanceOffer.objects.bulk_create(
+        [SecondChanceOffer(draw=draw, customer=c, list_price=list_price, discount_percent=pct, price=price,
+                           expires_at=expires) for c in customers], ignore_conflicts=True)
+    return {o.customer_id: o for o in SecondChanceOffer.objects.filter(draw=draw)}
+
+
+@transaction.atomic
+def buy_offer(*, telegram_id: int, offer_id: int) -> tuple[SecondChanceOffer, Decimal]:
+    """Charge the wallet and mark the offer bought. Returns (offer, new_balance)."""
+    customer = Customer.objects.select_for_update().filter(telegram_id=telegram_id).first()
+    if not customer:
+        raise BidError("CUSTOMER_NOT_FOUND", "No customer with this Telegram id.", 404)
+    if customer.is_blocked:
+        raise BidError("CUSTOMER_BLOCKED", "This account is blocked.", 403)
+    offer = (SecondChanceOffer.objects.select_for_update(of=("self",)).select_related("draw__item")
+             .filter(pk=offer_id, customer=customer).first())
+    if not offer:
+        raise BidError("OFFER_NOT_FOUND", "No such offer for this customer.", 404)
+    if offer.status != SecondChanceOffer.Status.OPEN:
+        raise BidError("OFFER_ALREADY_BOUGHT", "This offer was already bought.", 409)
+    if offer.expires_at <= timezone.now():
+        raise BidError("OFFER_EXPIRED", "This offer has expired.", 409)
+    balance = get_balance(customer)
+    if balance < offer.price:
+        raise BidError("INSUFFICIENT_FUNDS", "The balance is lower than the offer price.", 402,
+                       {"balance": f"{balance:.2f}", "required": f"{offer.price:.2f}"})
+    entry = Transaction.objects.create(
+        customer=customer, kind=Transaction.Kind.PURCHASE, amount=-offer.price,
+        note=f"Second chance · {offer.draw.item.name_en} (draw #{offer.draw_id})")
+    offer.status, offer.purchase_transaction, offer.purchased_at = SecondChanceOffer.Status.PURCHASED, entry, timezone.now()
+    offer.save(update_fields=["status", "purchase_transaction", "purchased_at"])
+    return offer, balance - offer.price

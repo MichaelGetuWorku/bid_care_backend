@@ -1,0 +1,14 @@
+{% extends "admin/change_form.html" %}
+{% block submit_buttons_bottom %}
+{% if original.status == "pending" %}
+<div class="submit-row">
+  <input type="submit" name="_approve" value="Approve and add to wallet"
+         onclick="return confirm('The receipt matches the amount? The money is added to the customer\'s wallet now.');">
+  <input type="submit" name="_reject" value="Reject" class="deletelink"
+         onclick="return confirm('Reject this deposit? The customer is told the reason you wrote.');">
+  <input type="submit" name="_save" value="Save only">
+</div>
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}
