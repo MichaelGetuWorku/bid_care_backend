@@ -1,6 +1,7 @@
 from typing import List, Optional
 
 from django.db import IntegrityError
+from django.conf import settings
 from ninja import Router
 
 from accounts.models import Customer
@@ -10,7 +11,7 @@ from draws.utils import pick_language
 from wallet.services import get_balance
 
 from .errors import ApiError
-from .schemas import (CustomerOut, CustomerPatchIn, ErrorOut, MyBidOut, OrderOut, RegisterIn, RegisterOut,
+from .schemas import (CustomerOut, CustomerPatchIn, ErrorOut, BidSlotsOut, MyBidOut, OrderOut, RegisterIn, RegisterOut,
                       UnauthorizedOut, ValidationErrorOut)
 from .serializers import bid_out, image_url, money
 
@@ -127,6 +128,16 @@ def my_bid_on_draw(request, telegram_id: int, draw_id: int, lang: Optional[str] 
     if not bid:
         raise ApiError("BID_NOT_FOUND", "No bid by this customer on this draw.", 404)
     return bid_out(request, bid, lang)
+
+
+@router.get("/{telegram_id}/bid-slots/{draw_id}", response={200: BidSlotsOut, 404: ErrorOut, **AUTH},
+            summary="The customer's amounts on one draw and how many more they may place")
+def bid_slots(request, telegram_id: int, draw_id: int):
+    """Errors: `404 CUSTOMER_NOT_FOUND`."""
+    customer = get_customer_or_404(telegram_id)
+    amounts = Bid.objects.filter(customer=customer, draw_id=draw_id).order_by("amount").values_list("amount", flat=True)
+    rows = [money(a) for a in amounts]
+    return {"amounts": rows, "max": settings.MAX_BIDS_PER_DRAW, "remaining": max(0, settings.MAX_BIDS_PER_DRAW - len(rows))}
 
 
 @router.get("/{telegram_id}/orders", response={200: List[OrderOut], 404: ErrorOut, **AUTH},

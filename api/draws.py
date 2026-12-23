@@ -61,7 +61,7 @@ def past_draws(request, lang: Optional[str] = None):
 @router.get("/{draw_id}/bids-pdf", response={200: bytes, 404: ErrorOut, 409: ErrorOut, 401: UnauthorizedOut},
             summary="The bidders PDF the bot sends (stage: locked or result)")
 def bids_pdf(request, draw_id: int, stage: str = "locked", lang: Optional[str] = None):
-    """A PDF styled like the BIDCare website. Query: `stage` and `lang` (`en` or `am`).
+    """A PDF styled like the AdisBeauty website. Query: `stage` and `lang` (`en` or `am`).
 
     * `locked`: bidding is closed. Lists every bidder, phone hidden in the middle (+251940****0) and every bid
       shown as `**.**`. Only available once bidding has closed (30 minutes before the draw time).
@@ -80,5 +80,5 @@ def bids_pdf(request, draw_id: int, stage: str = "locked", lang: Optional[str] =
         raise ApiError("NOT_READY", "The result is not announced yet.", 409)
     lang = pick_language(lang, request.headers.get("Accept-Language", ""))
     resp = HttpResponse(build_pdf(draw, stage, lang), content_type="application/pdf")
-    resp["Content-Disposition"] = f'inline; filename="bidcare-draw-{draw.id}-{stage}.pdf"'
+    resp["Content-Disposition"] = f'inline; filename="adisbeauty-draw-{draw.id}-{stage}.pdf"'
     return resp

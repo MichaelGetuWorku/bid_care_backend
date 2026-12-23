@@ -3,8 +3,8 @@ from django.db.models import Sum
 
 from .models import AppWaitlistEntry, Customer
 
-admin.site.site_header = "BIDCare Admin"
-admin.site.site_title = "BIDCare Admin"
+admin.site.site_header = "AdisBeauty Admin"
+admin.site.site_title = "AdisBeauty Admin"
 admin.site.index_title = "Dashboard"
 
 

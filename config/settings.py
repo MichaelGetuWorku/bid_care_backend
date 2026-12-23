@@ -1,4 +1,4 @@
-"""Django settings for the BIDCare backend. Values come from the .env file."""
+"""Django settings for the AdisBeauty backend. Values come from the .env file."""
 import os
 from pathlib import Path
 
@@ -44,6 +44,8 @@ WEB_DEV_LOGIN = DEBUG and os.environ.get("WEB_DEV_LOGIN", "0") == "1"
 DRAW_EXTENSION_HOURS = int(os.environ.get("DRAW_EXTENSION_HOURS", "24"))
 # Bidding closes this many minutes BEFORE the draw time; the bot then sends everyone the list of bidders (PDF).
 BID_CUTOFF_MINUTES = int(os.environ.get("BID_CUTOFF_MINUTES", "30"))
+# How many bids one person may place on one draw. The fee is charged for every bid.
+MAX_BIDS_PER_DRAW = int(os.environ.get("MAX_BIDS_PER_DRAW", "5"))
 # Second chance: customers who did not win may buy the item at this discount, for this many hours.
 SECOND_CHANCE_DISCOUNT_PERCENT = int(os.environ.get("SECOND_CHANCE_DISCOUNT_PERCENT", "10"))
 SECOND_CHANCE_HOURS = int(os.environ.get("SECOND_CHANCE_HOURS", "72"))

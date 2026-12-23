@@ -15,14 +15,14 @@ def lock_draw(draw_id: int) -> int:
         if (draw is None or not draw.is_published or draw.announced_at is not None or draw.lock_notified_at is not None
                 or draw.bidding_closes_at > now):
             return 0
-        bids = Bid.objects.filter(draw=draw).select_related("customer")
+        people = {b.customer_id: b.customer for b in Bid.objects.filter(draw=draw).select_related("customer")}
         payload = {"title_en": draw.item.name_en, "title_am": draw.item.name_for("am"), "draw_id": draw.id,
-                   "pdf": "locked", "draw_date": draw.draw_date.isoformat(), "bidders": bids.count()}
-        Notification.objects.bulk_create([Notification(customer=b.customer, draw=draw, kind=Notification.Kind.BIDS_CLOSED,
-                                                       payload=payload) for b in bids])
+                   "pdf": "locked", "draw_date": draw.draw_date.isoformat(), "bidders": len(people)}
+        Notification.objects.bulk_create([Notification(customer=c, draw=draw, kind=Notification.Kind.BIDS_CLOSED,
+                                                       payload=payload) for c in people.values()])
         draw.lock_notified_at = now
         draw.save(update_fields=["lock_notified_at", "updated_at"])
-        return bids.count()
+        return len(people)
 
 
 def announce_locked_draws() -> dict[int, int]:

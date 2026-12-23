@@ -118,7 +118,7 @@ class Draw(models.Model):
 
 
 class Bid(models.Model):
-    """A customer's sealed bid on a draw. One bid per customer per draw (enforced by the database)."""
+    """A customer's sealed bid on a draw. A customer may place up to MAX_BIDS_PER_DRAW bids, each a different amount."""
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="bids")
     draw = models.ForeignKey(Draw, on_delete=models.PROTECT, related_name="bids")
@@ -131,7 +131,7 @@ class Bid(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["customer", "draw"], name="one_bid_per_customer_per_draw"),
+            models.UniqueConstraint(fields=["customer", "draw", "amount"], name="one_bid_per_amount_per_customer"),
             models.CheckConstraint(condition=models.Q(amount__gte=Decimal("0.01")), name="bid_amount_min_0_01"),
         ]
         indexes = [models.Index(fields=["draw", "amount"])]  # for finding the lowest unique bid

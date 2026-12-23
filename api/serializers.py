@@ -31,5 +31,5 @@ def bid_out(request, bid, lang: str) -> dict:
         "image": image_url(request, draw.item), "amount": money(bid.amount), "fee": money(bid.fee),
         "placed_at": bid.created_at, "draw_date": draw.draw_date, "status": phase,
         "winning_bid": money(draw.winning_bid) if phase == "announced" and draw.winning_bid is not None else None,
-        "won": phase == "announced" and draw.winner_id == bid.customer_id,
+        "won": phase == "announced" and draw.winner_id == bid.customer_id and bid.amount == draw.winning_bid,
     }

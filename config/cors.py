@@ -1,4 +1,4 @@
-"""Lets the BIDCare website (another address) call /api/v1/web/ from the browser.
+"""Lets the AdisBeauty website (another address) call /api/v1/web/ from the browser.
 
 Only the origins listed in WEB_ORIGINS are allowed, and only for the website endpoints: the bot's
 endpoints stay closed to browsers."""

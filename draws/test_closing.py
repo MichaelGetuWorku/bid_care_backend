@@ -155,3 +155,28 @@ class PublicResultsTests(Base):
                          [(1, "4.00", "winner"), (2, "2.00", "shared"), (3, "2.00", "shared")])
         self.assertEqual(detail["rows"][0]["phone"], "+251912****2")
         self.assertEqual(self.client.get(f"/api/v1/web/results/{pending.id}").status_code, 404)
+
+
+class MultiBidResultTests(Base):
+    def test_one_message_per_person_and_only_the_winning_bid_wins(self):
+        draw = self.make(-5)
+        a, b = self.person(1), self.person(2)
+        for who, amounts in ((a, [2, 4, 7]), (b, [2, 9])):
+            for x in amounts:
+                self.bid(draw, who, x)
+        settle_draw(draw.id)
+        draw.refresh_from_db()
+        self.assertEqual((draw.winner, draw.winning_bid), (a, Decimal("4.00")))
+        notes = list(Notification.objects.order_by("kind").values_list("kind", "customer_id"))
+        self.assertEqual(notes, [("lost", b.id), ("won", a.id)])
+        self.assertEqual(Notification.objects.get(kind="lost").payload["your_bid"], "2.00, 9.00")
+        self.assertEqual([r["status"] for r in ranking(draw)], ["winner", "unique", "unique", "shared", "shared"])
+
+    def test_the_closing_list_is_sent_once_per_person(self):
+        draw = self.make(20)
+        who = self.person(1)
+        for x in (1, 2, 3):
+            self.bid(draw, who, x)
+        self.assertEqual(announce_locked_draws(), {draw.id: 1})
+        self.assertEqual(Notification.objects.get().payload["bidders"], 1)
+        self.assertEqual(len(participants(draw)), 3)  # but the list shows every bid

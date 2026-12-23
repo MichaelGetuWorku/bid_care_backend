@@ -27,7 +27,7 @@ class DepositApiTests(TestCase):
     def setUp(self):
         self.c = Customer.objects.create(telegram_id=11, name="Abebe Kebede", phone="+251900000011")
         p = PaymentSettings.get()
-        p.telebirr_number, p.account_name, p.note_am = "0911000000", "BIDCare", "ከላኩ በኋላ ደረሰኝ ይላኩ"
+        p.telebirr_number, p.account_name, p.note_am = "0911000000", "AdisBeauty", "ከላኩ በኋላ ደረሰኝ ይላኩ"
         p.save()
 
     def post(self, amount="200", receipt=None, tid=11):
@@ -35,7 +35,7 @@ class DepositApiTests(TestCase):
 
     def test_payment_info_follows_what_the_admin_saved(self):
         r = self.client.get("/api/v1/wallet/payment-info", **AUTH).json()
-        self.assertEqual((r["telebirr_number"], r["account_name"]), ("0911000000", "BIDCare"))
+        self.assertEqual((r["telebirr_number"], r["account_name"]), ("0911000000", "AdisBeauty"))
         p = PaymentSettings.get()
         p.telebirr_number = "0922000000"
         p.save()

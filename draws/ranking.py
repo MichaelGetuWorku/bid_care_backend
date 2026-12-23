@@ -31,7 +31,8 @@ def ranking(draw: Draw) -> list[dict]:
     rows = []
     for i, b in enumerate(ordered, 1):
         unique = counts[b.amount] == 1
-        status = "winner" if draw.winner_id == b.customer_id else ("unique" if unique else "shared")
+        won = draw.winner_id == b.customer_id and b.amount == draw.winning_bid  # only the winning bid itself
+        status = "winner" if won else ("unique" if unique else "shared")
         rows.append({"rank": i, "name": mask_name(b.customer.name), "phone": mask_phone(b.customer.phone),
                      "amount": f"{b.amount:.2f}", "status": status})
     return rows

@@ -26,7 +26,7 @@ class Customer(models.Model):
 
 
 class AppWaitlistEntry(models.Model):
-    """Someone who asked, on the website, to be told when the BIDCare mobile app launches."""
+    """Someone who asked, on the website, to be told when the AdisBeauty mobile app launches."""
 
     class Platform(models.TextChoices):
         ANY = "any", "Any phone"

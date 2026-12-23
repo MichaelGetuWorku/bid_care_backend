@@ -1,4 +1,4 @@
-# BIDCare backend (Django)
+# AdisBeauty backend (Django)
 
 Customers (registration + language), items & draws (English/Amharic, photos), the wallet ledger, bids,
 draw settlement (lowest unique bid wins, otherwise the draw is extended), winner notifications, and the admin page.
@@ -85,8 +85,8 @@ Draft draws (not published) and draws whose date has passed without a result are
 * **Test money for demos:** with `DEBUG=1` the bot's **🧪 Add 500 ETB test funds** button works (it needs
   `DEV_MODE=1` in the bot's `.env`). In production it is refused unless `ALLOW_DEMO_DEPOSITS=1`.
 * **Bids** (Items & Draws → **Bids**) are read-only and visible to staff only. Placing a bid charges the fee and
-  saves the bid in ONE database transaction. The database itself enforces **one bid per customer per draw**
-  and a minimum bid of 0.01. A bid that fails (not enough money, draw closed, already bid) changes nothing.
+  saves the bid in ONE database transaction. The database itself enforces **a different amount for each of a customer's bids** (at most 5 per draw, `MAX_BIDS_PER_DRAW`, each charged the fee)
+  and a minimum bid of 0.01. A bid that fails (not enough money, draw closed, limit reached) changes nothing.
 * The draws list shows how many bids each draw has.
 
 ## 9. Closing draws and picking winners
@@ -139,7 +139,7 @@ error response with its real example**. Walk through it in this order:
 4. `POST /wallet/{telegram_id}/demo-deposit` with `123456789` and `{"amount": "500"}` → `{"balance": "500.00"}`.
 5. `GET /draws/open?lang=am` → pick a draw `id` (run `python manage.py seed_demo` first if the list is empty).
 6. `POST /bids/place` with `{"telegram_id": 123456789, "draw_id": <id>, "amount": "5.25"}` → **201** with the new
-   balance. Send it again → **409 ALREADY_BID** (with the amount). Try `"amount": "100.01"` → **422 INVALID_AMOUNT**
+   balance. Send it again → **409 DUPLICATE_AMOUNT** (a different amount places another bid and charges the fee again). Try `"amount": "100.01"` → **422 INVALID_AMOUNT**
    with `min` and `max`. Use a customer with no money → **402 INSUFFICIENT_FUNDS** with `balance` and `required`.
 7. `GET /customers/{telegram_id}/bids` → your bid with its draw status; `GET /customers/{id}` → the new balance.
 8. After a draw is settled: `GET /notifications/pending`, then `POST /notifications/{id}/result`, then
@@ -195,7 +195,7 @@ Errors look like `{"code": "PHONE_TAKEN", "message": "..."}`. The bot translates
 into English or Amharic. Codes: `PHONE_TAKEN` (409), `CUSTOMER_BLOCKED` (403),
 `CUSTOMER_NOT_FOUND` (404), `INVALID_PHONE` / `INVALID_NAME` / `VALIDATION_ERROR` /
 `NOTHING_TO_UPDATE` (422).
-Bids add: `ALREADY_BID` (409, with `amount`), `INSUFFICIENT_FUNDS` (402, with `balance`, `required`),
+Bids add: `DUPLICATE_AMOUNT` (409, with `amount`), `TOO_MANY_BIDS` (409, with `max`, `placed`, `remaining`), `INSUFFICIENT_FUNDS` (402, with `balance`, `required`),
 `DRAW_CLOSED` (409), `DRAW_NOT_FOUND` (404), `INVALID_AMOUNT` (422), `DEMO_DEPOSITS_DISABLED` (403). The bid range is fixed at 0.01–100 (`INVALID_AMOUNT` carries `min` and `max`).
 
 ## Photos

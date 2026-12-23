@@ -24,7 +24,7 @@ except ImportError:
         Swagger = None
 
 DESCRIPTION = """
-The API behind the **BIDCare Telegram bot**: customers, draws, bids, the wallet, winner notifications.
+The API behind the **AdisBeauty Telegram bot**: customers, draws, bids, the wallet, winner notifications.
 
 ### Try it here
 1. Click **Authorize** (top right) and paste the value of `BOT_API_KEY` from the backend's `.env`. It is remembered in this browser.
@@ -34,10 +34,10 @@ The API behind the **BIDCare Telegram bot**: customers, draws, bids, the wallet,
 ### Conventions
 * **Authentication:** every endpoint except `GET /health` needs `Authorization: Bearer <BOT_API_KEY>`. A missing or wrong key gives `401`.
 * **Money** is text with two decimals, in ETB: `"30.00"`. Never a number, so nothing is lost to rounding.
-* **Bid range:** `0.01` to `100.00` for every draw. One bid per customer per draw.
+* **Bid range:** `0.01` to `100.00` for every draw. Up to 5 bids per customer per draw, each a different amount and each charged the fee (`bids/place-many` pays for a list at once).
 * **Dates** are ISO 8601 in UTC, for example `2026-12-05T15:00:00Z`.
 * **Language:** `?lang=am` or `?lang=en` (or the `Accept-Language` header). Missing Amharic text falls back to English.
-* **Errors** are JSON: `{"code": "ALREADY_BID", "message": "...", ...extra fields}`. The bot translates the **code**; the message is English for developers.
+* **Errors** are JSON: `{"code": "DUPLICATE_AMOUNT", "message": "...", ...extra fields}`. The bot translates the **code**; the message is English for developers.
 
 ### Typical flow
 `register` → `wallet/payment-info` → `wallet/{id}/deposits` *(staff approve the receipt)* → `draws/open` → `bids/place` → *(the draw closes, the winner is picked, messages are queued)* → `notifications/pending` → `notifications/{id}/result` → `customers/{id}/orders`, `offers/{id}` (10% second chance for those who did not win)
@@ -54,7 +54,7 @@ if Swagger is not None:
         extra["docs"] = Swagger()
 
 api = NinjaAPI(
-    title="BIDCare Bot API",
+    title="AdisBeauty Bot API",
     version="1.0.0",
     description=DESCRIPTION,
     auth=BotApiKey(),

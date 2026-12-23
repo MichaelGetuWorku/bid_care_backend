@@ -32,7 +32,7 @@ class UnauthorizedOut(Schema):
 class ErrorOut(Schema):
     """Every error has a stable `code` (the bot translates it into English or Amharic) and an English
     `message` for developers. Some errors carry extra values (see the specific error schemas)."""
-    code: str = Field(..., description="Stable error code, e.g. ALREADY_BID")
+    code: str = Field(..., description="Stable error code, e.g. DUPLICATE_AMOUNT")
     message: str = Field(..., description="English text for developers and logs")
     model_config = example({"code": "CUSTOMER_NOT_FOUND", "message": "No customer with this Telegram id."})
 
@@ -45,12 +45,6 @@ class ValidationErrorOut(ErrorOut):
         "details": [{"type": "literal_error", "loc": ["body", "payload", "language"],
                      "msg": "Input should be 'en' or 'am'"}],
     })
-
-
-class AlreadyBidOut(ErrorOut):
-    """The customer already has a bid on this draw (only one is allowed)."""
-    amount: Optional[str] = Field(None, description="The amount they already bid")
-    model_config = example({"code": "ALREADY_BID", "message": "You already placed a bid on this draw.", "amount": "5.25"})
 
 
 class InsufficientFundsOut(ErrorOut):
@@ -194,6 +188,33 @@ class PlaceBidOut(Schema):
                             "placed_at": "2026-12-03T07:20:00Z", "balance": "70.00"})
 
 
+class PlaceBidsIn(Schema):
+    """Pay for several bids on one draw at once. One fee per bid."""
+    telegram_id: int = Field(..., gt=0, description="The bidder's Telegram id")
+    draw_id: int = Field(..., gt=0, description="The draw to bid on")
+    amounts: List[str] = Field(..., min_length=1, max_length=20, description="Different amounts, each 0.01 to 100")
+    model_config = example({"telegram_id": 123456789, "draw_id": 3, "amounts": ["5.25", "7"]})
+
+
+class PlacedBidRow(Schema):
+    bid_id: int
+    amount: str
+
+
+class PlaceBidsOut(Schema):
+    draw_id: int
+    bids: List[PlacedBidRow]
+    total_fee: str
+    balance: str = Field(..., description="Wallet balance after the fees")
+
+
+class BidSlotsOut(Schema):
+    """What this customer already placed on a draw and how many more they may place."""
+    amounts: List[str] = Field(..., description="Their bids on this draw, lowest first")
+    max: int
+    remaining: int
+
+
 class MyBidOut(Schema):
     """A customer's OWN bid plus the state of its draw. Other people's bids are never exposed."""
     id: int
@@ -254,7 +275,7 @@ class PaymentInfoOut(Schema):
     telebirr_number: str
     account_name: str
     note: str = Field(..., description="Extra instruction in the requested language (may be empty)")
-    model_config = example({"telebirr_number": "0911000000", "account_name": "BIDCare", "note": ""})
+    model_config = example({"telebirr_number": "0911000000", "account_name": "AdisBeauty", "note": ""})
 
 
 class DepositOut(Schema):

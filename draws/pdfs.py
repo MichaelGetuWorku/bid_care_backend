@@ -1,4 +1,4 @@
-"""The two PDFs the Telegram bot sends for a draw, styled like the BIDCare website (plum, gold, cream).
+"""The two PDFs the Telegram bot sends for a draw, styled like the AdisBeauty website (plum, gold, cream).
 
 * "locked":  bidding just closed. Everyone who bid, with the phone hidden in the middle and the bid shown as **.**
 * "result":  the result is out. All bids ranked, best first; the winner is highlighted.
@@ -43,7 +43,7 @@ TEXT = {
     "en": {
         "locked_title": "Bidding is closed", "result_title": "Draw result",
         "locked_note": "Nobody can bid any more. Bid amounts stay hidden until the result is announced.",
-        "draw_date": "Result at", "bidders": "Bidders", "winning": "Winning bid", "winner": "Winner",
+        "draw_date": "Result at", "bidders": "Bidders", "bids": "Bids", "winning": "Winning bid", "winner": "Winner",
         "n": "#", "rank": "Rank", "who": "Participant", "phone": "Phone", "bid": "Bid (ETB)", "state": "Result",
         "winner_tag": "WINNER", "unique": "Unique", "shared": "Shared",
         "rule": "The lowest bid that only one person made wins. The winner pays exactly their bid.",
@@ -53,7 +53,7 @@ TEXT = {
     "am": {
         "locked_title": "ጨረታው ተዘግቷል", "result_title": "የዕጣ ውጤት",
         "locked_note": "ከዚህ በኋላ ማንም መጫረት አይችልም። ውጤቱ እስኪታወጅ ድረስ የጨረታ መጠኖች ተደብቀው ይቆያሉ።",
-        "draw_date": "ውጤት የሚወጣበት", "bidders": "ተጫራቾች", "winning": "አሸናፊ ጨረታ", "winner": "አሸናፊ",
+        "draw_date": "ውጤት የሚወጣበት", "bidders": "ተጫራቾች", "bids": "ጨረታዎች", "winning": "አሸናፊ ጨረታ", "winner": "አሸናፊ",
         "n": "#", "rank": "ደረጃ", "who": "ተሳታፊ", "phone": "ስልክ", "bid": "ጨረታ (ብር)", "state": "ውጤት",
         "winner_tag": "አሸናፊ", "unique": "ልዩ", "shared": "የጋራ",
         "rule": "በአንድ ሰው ብቻ የተሰጠው ዝቅተኛ ጨረታ ያሸንፋል። አሸናፊው የሚከፍለው ልክ ጨረታውን ነው።",
@@ -91,13 +91,13 @@ def rich(text: str, bold: bool = False) -> str:
 
 
 def _logo(canvas, x, y, size):
-    """The BIDCare mark: a gold rounded square outline with a bold B."""
+    """The AdisBeauty mark: a rounded square with a bold gold A."""
     canvas.saveState()
     canvas.setFillColor(colors.Color(1, 1, 1, alpha=0.12))
     canvas.roundRect(x, y, size, size, size * 0.25, stroke=0, fill=1)
     canvas.setFillColor(GOLD)
     canvas.setFont("Helvetica-Bold", size * 0.7)
-    canvas.drawCentredString(x + size / 2, y + size * 0.2, "B")
+    canvas.drawCentredString(x + size / 2, y + size * 0.2, "A")
     canvas.restoreState()
 
 
@@ -115,9 +115,9 @@ def _page(label: str, made: str, foot: str):
         _logo(canvas, 18 * mm, h - band + 7 * mm, 16 * mm)
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 22)
-        canvas.drawString(38 * mm, h - band + 12.5 * mm, "BID")
+        canvas.drawString(38 * mm, h - band + 12.5 * mm, "Adis")
         canvas.setFillColor(GOLD)
-        canvas.drawString(38 * mm + canvas.stringWidth("BID", "Helvetica-Bold", 22), h - band + 12.5 * mm, "Care")
+        canvas.drawString(38 * mm + canvas.stringWidth("Adis", "Helvetica-Bold", 22), h - band + 12.5 * mm, "Beauty")
         canvas.setFillColor(colors.HexColor("#d9cfe8"))
         canvas.setFont("Helvetica", 9)
         canvas.drawRightString(w - 18 * mm, h - band + 12.5 * mm, label)
@@ -180,14 +180,16 @@ def build_pdf(draw: Draw, stage: str, lang: str = "en") -> bytes:
     width = A4[0] - 36 * mm
     title = draw.item.name_for(lang)
     when = timezone.localtime(draw.draw_date).strftime("%d %b %Y, %H:%M")
-    made = f"{TEXT['en']['made']} {timezone.localtime(timezone.now()):%d %b %Y, %H:%M} · BIDCare"  # canvas text: Latin only
+    made = f"{TEXT['en']['made']} {timezone.localtime(timezone.now()):%d %b %Y, %H:%M} · AdisBeauty"  # canvas text: Latin only
     story = [Spacer(1, 4 * mm), Paragraph(rich(tx["locked_title" if stage == "locked" else "result_title"]), st["sub"]),
              Paragraph(rich(title), st["h1"])]
+
+    people = draw.bids.values("customer").distinct().count()
 
     if stage == "locked":
         rows_data = participants(draw)
         story += [Spacer(1, 2 * mm),
-                  _stat_boxes([(tx["bidders"], str(len(rows_data))), (tx["draw_date"], when)], st, width),
+                  _stat_boxes([(tx["bidders"], str(people)), (tx["bids"], str(len(rows_data))), (tx["draw_date"], when)], st, width),
                   Spacer(1, 4 * mm), Paragraph(f"🔒 {rich(tx['locked_note'])}".replace("🔒 ", ""), st["note"]), Spacer(1, 5 * mm)]
         if rows_data:
             rows = [[Paragraph(str(r["number"]), st["cell"]), Paragraph(rich(r["name"], True), st["cellb"]),
@@ -199,7 +201,7 @@ def build_pdf(draw: Draw, stage: str, lang: str = "en") -> bytes:
     else:
         ranked = ranking(draw)
         win = next((r for r in ranked if r["status"] == "winner"), None)
-        boxes = [(tx["bidders"], str(len(ranked)))]
+        boxes = [(tx["bidders"], str(people)), (tx["bids"], str(len(ranked)))]
         if win:
             boxes += [(tx["winner"], win["name"]), (tx["winning"], f"{win['amount']} ETB")]
         story += [Spacer(1, 2 * mm), _stat_boxes(boxes, st, width), Spacer(1, 4 * mm),
@@ -219,7 +221,7 @@ def build_pdf(draw: Draw, stage: str, lang: str = "en") -> bytes:
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=38 * mm, bottomMargin=22 * mm,
-                            title=f"BIDCare · {draw.item.name_en}", author="BIDCare")
+                            title=f"AdisBeauty · {draw.item.name_en}", author="AdisBeauty")
     label = {"locked": "Bidders list", "result": "Result & ranking"}[stage]
     page = _page(label, made, "")
     doc.build(story, onFirstPage=page, onLaterPages=page)

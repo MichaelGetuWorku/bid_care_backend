@@ -80,18 +80,50 @@ class BidApiTests(TestCase):
         self.assertEqual(Transaction.objects.count(), before)
         self.assertEqual(get_balance(self.customer), Decimal("100.00"))
 
-    # ---- one bid per customer per draw ----
-    def test_second_bid_on_same_draw_is_refused_and_not_charged(self):
+    # ---- up to 5 bids per customer per draw, each charged ----
+    def place_many(self, amounts, telegram_id=1):
+        return self.client.post("/api/v1/bids/place-many", content_type="application/json", **AUTH,
+                                data=json.dumps({"telegram_id": telegram_id, "draw_id": self.draw.id, "amounts": amounts}))
+
+    def test_every_bid_is_charged_the_fee(self):
+        for n, amount in enumerate(["5", "7", "9"], 1):
+            self.assertEqual(self.place(amount).status_code, 201)
+            self.assertEqual(get_balance(self.customer), Decimal("100") - 30 * n)
+        self.assertEqual(Bid.objects.count(), 3)
+
+    def test_the_same_amount_twice_is_refused_and_not_charged(self):
         self.place("5")
-        r = self.place("7")
-        self.assertEqual((r.status_code, r.json()["code"], r.json()["amount"]), (409, "ALREADY_BID", "5.00"))
-        self.assertEqual(Bid.objects.count(), 1)
-        self.assertEqual(get_balance(self.customer), Decimal("70.00"))  # charged only once
+        r = self.place("5.00")
+        self.assertEqual((r.status_code, r.json()["code"], r.json()["amount"]), (409, "DUPLICATE_AMOUNT", "5.00"))
+        self.assertEqual(get_balance(self.customer), Decimal("70.00"))
+
+    def test_pay_for_several_bids_at_once(self):
+        r = self.place_many(["1", "2", "3"])
+        self.assertEqual((r.status_code, r.json()["total_fee"], r.json()["balance"]), (201, "90.00", "10.00"))
+        self.assertEqual(Bid.objects.count(), 3)
+        self.assertEqual(Transaction.objects.filter(kind="bid_fee").count(), 3)
+        slots = self.get(f"/customers/1/bid-slots/{self.draw.id}").json()
+        self.assertEqual(slots, {"amounts": ["1.00", "2.00", "3.00"], "max": 5, "remaining": 2})
+
+    def test_a_refused_list_charges_nothing(self):
+        credit(self.customer, Decimal("500"))
+        self.place("9")
+        for amounts, code in [(["1", "2", "3", "4", "5"], "TOO_MANY_BIDS"), (["1", "1"], "DUPLICATE_AMOUNT"),
+                              (["1", "9"], "DUPLICATE_AMOUNT"), (["1", "200"], "INVALID_AMOUNT")]:
+            self.assertEqual(self.place_many(amounts).json()["code"], code, amounts)
+        self.assertEqual((Bid.objects.count(), get_balance(self.customer)), (1, Decimal("570.00")))
+        self.assertEqual(self.place_many(["1", "2", "3", "4"]).status_code, 201)
+        self.assertEqual(self.place("6").json()["code"], "TOO_MANY_BIDS")
+
+    def test_balance_must_cover_every_fee(self):
+        r = self.place_many(["1", "2", "3", "4"])
+        self.assertEqual((r.status_code, r.json()["code"], r.json()["required"]), (402, "INSUFFICIENT_FUNDS", "120.00"))
+        self.assertEqual((Bid.objects.count(), get_balance(self.customer)), (0, Decimal("100.00")))
 
     def test_database_itself_blocks_duplicates_and_tiny_amounts(self):
         Bid.objects.create(customer=self.customer, draw=self.draw, amount=Decimal("5"), fee=Decimal("30"))
         with self.assertRaises(IntegrityError), transaction.atomic():
-            Bid.objects.create(customer=self.customer, draw=self.draw, amount=Decimal("6"), fee=Decimal("30"))
+            Bid.objects.create(customer=self.customer, draw=self.draw, amount=Decimal("5"), fee=Decimal("30"))
         with self.assertRaises(IntegrityError), transaction.atomic():
             Bid.objects.create(customer=self.other, draw=self.draw, amount=Decimal("0"), fee=Decimal("30"))
 

@@ -28,6 +28,14 @@ class Settlement:
     notified: int = 0
 
 
+def _bidders(bids) -> list[tuple[Customer, str]]:
+    """[(customer, "2.00, 5.00")]: each person once, with all their amounts, lowest first."""
+    people: dict = {}
+    for b in bids.select_related("customer").order_by("amount"):
+        people.setdefault(b.customer, []).append(f"{b.amount:.2f}")
+    return [(c, ", ".join(a)) for c, a in people.items()]
+
+
 def settle_draw(draw_id: int) -> Settlement:
     now = timezone.now()
     with transaction.atomic():
@@ -49,17 +57,18 @@ def settle_draw(draw_id: int) -> Settlement:
             result_pdf = {"draw_id": draw.id, "pdf": "result"}  # the bot also sends the ranking PDF
             notes = [Notification(customer=winning.customer, draw=draw, kind=Notification.Kind.WON,
                                   payload={**titles, "amount": f"{amount:.2f}", **result_pdf})]
-            losers = list(bids.exclude(pk=winning.pk).select_related("customer"))
-            offers = make_offers(draw, [b.customer for b in losers])  # {customer_id: offer}, empty without a price
-            for b in losers:
+            # One message per person, however many bids they placed. The winner gets no "lost" message.
+            losers = _bidders(bids.exclude(customer=winning.customer))
+            offers = make_offers(draw, [c for c, _ in losers])  # {customer_id: offer}, empty without a price
+            for customer, amounts in losers:
                 extra = {}
-                offer = offers.get(b.customer_id)
+                offer = offers.get(customer.id)
                 if offer:
                     extra = {"offer_id": offer.id, "offer_price": f"{offer.price:.2f}",
                              "list_price": f"{offer.list_price:.2f}", "discount": offer.discount_percent,
                              "offer_expires": offer.expires_at.isoformat()}
-                notes.append(Notification(customer=b.customer, draw=draw, kind=Notification.Kind.LOST,
-                                          payload={**titles, "your_bid": f"{b.amount:.2f}",
+                notes.append(Notification(customer=customer, draw=draw, kind=Notification.Kind.LOST,
+                                          payload={**titles, "your_bid": amounts,
                                                    "winning_bid": f"{amount:.2f}", **result_pdf, **extra}))
             Notification.objects.bulk_create(notes)
             return Settlement(draw.id, "won", winning.customer, amount, None, len(notes))
@@ -75,9 +84,9 @@ def settle_draw(draw_id: int) -> Settlement:
         draw.save(update_fields=["draw_date", "extensions", "lock_notified_at", "updated_at"])
         notified = 0
         if draw.extensions == 1:  # tell bidders once, not on every extension
-            notes = [Notification(customer=b.customer, draw=draw, kind=Notification.Kind.EXTENDED,
-                                  payload={**titles, "your_bid": f"{b.amount:.2f}", "new_date": new_date.isoformat()})
-                     for b in bids.select_related("customer")]
+            notes = [Notification(customer=c, draw=draw, kind=Notification.Kind.EXTENDED,
+                                  payload={**titles, "your_bid": amounts, "new_date": new_date.isoformat()})
+                     for c, amounts in _bidders(bids)]
             Notification.objects.bulk_create(notes)
             notified = len(notes)
         return Settlement(draw.id, "extended", None, None, new_date, notified)
