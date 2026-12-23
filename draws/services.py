@@ -43,7 +43,7 @@ def place_bid(*, telegram_id: int, draw_id: int, amount_text: str):
     draw = Draw.objects.select_for_update(of=("self",)).filter(pk=draw_id, is_published=True).first()
     if not draw:
         raise BidError("DRAW_NOT_FOUND", "This draw does not exist.", 404)
-    if draw.announced_at is not None or draw.draw_date <= timezone.now():
+    if draw.announced_at is not None or draw.bidding_closes_at <= timezone.now():
         raise BidError("DRAW_CLOSED", "Bidding on this draw has closed.", 409)
 
     if amount < BID_MIN or amount > BID_MAX:

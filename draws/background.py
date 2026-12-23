@@ -39,7 +39,10 @@ def start(interval: float) -> threading.Event:
     stop = threading.Event()
 
     def settle():
-        from .settlement import settle_due_draws  # imported late: Django must be fully loaded
+        from .locking import announce_locked_draws  # imported late: Django must be fully loaded
+        from .settlement import settle_due_draws
+        for draw_id, n in announce_locked_draws().items():  # bidding just closed: send the bidders list
+            log.info("Draw %s: bidding closed, list queued for %s bidder(s)", draw_id, n)
         return settle_due_draws()
 
     def close():

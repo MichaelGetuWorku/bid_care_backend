@@ -11,6 +11,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from draws.locking import announce_locked_draws
 from draws.settlement import settle_draw
 from draws.models import Draw
 
@@ -25,6 +26,8 @@ class Command(BaseCommand):
                             help="Keep running and check again every SECONDS seconds.")
 
     def run_once(self) -> int:
+        for draw_id, n in announce_locked_draws().items():  # bidding closed: queue the bidders list
+            self.stdout.write(f"Draw {draw_id}: bidding closed, list queued for {n} bidder(s)")
         ids = list(Draw.objects.filter(is_published=True, announced_at__isnull=True, draw_date__lte=timezone.now())
                    .order_by("draw_date").values_list("id", flat=True))
         done = 0

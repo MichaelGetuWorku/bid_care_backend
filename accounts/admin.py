@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.db.models import Sum
 
-from .models import Customer
+from .models import AppWaitlistEntry, Customer
 
 admin.site.site_header = "BIDCare Admin"
 admin.site.site_title = "BIDCare Admin"
@@ -34,3 +34,18 @@ class CustomerAdmin(admin.ModelAdmin):
     def unblock_selected(self, request, queryset):
         count = queryset.update(is_blocked=False)
         self.message_user(request, f"{count} customer(s) unblocked.")
+
+
+@admin.register(AppWaitlistEntry)
+class AppWaitlistEntryAdmin(admin.ModelAdmin):
+    """People waiting for the mobile app. Read-only: they sign up on the website."""
+
+    list_display = ("email", "platform", "language", "created_at")
+    list_filter = ("platform", "language", "created_at")
+    search_fields = ("email",)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

@@ -23,3 +23,25 @@ class Customer(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.phone})"
+
+
+class AppWaitlistEntry(models.Model):
+    """Someone who asked, on the website, to be told when the BIDCare mobile app launches."""
+
+    class Platform(models.TextChoices):
+        ANY = "any", "Any phone"
+        ANDROID = "android", "Android"
+        IOS = "ios", "iPhone"
+
+    email = models.EmailField(unique=True)
+    platform = models.CharField(max_length=10, choices=Platform.choices, default=Platform.ANY)
+    language = models.CharField(max_length=2, choices=Language.choices, default=Language.ENGLISH)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "app waiting-list entry"
+        verbose_name_plural = "app waiting list"
+
+    def __str__(self) -> str:
+        return self.email

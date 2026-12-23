@@ -1,4 +1,7 @@
+from datetime import timedelta
 from decimal import Decimal
+
+from django.conf import settings
 
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
@@ -63,6 +66,8 @@ class Draw(models.Model):
     winner = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name="wins")
     winning_bid = models.DecimalField("Winning bid (ETB)", max_digits=12, decimal_places=2, null=True, blank=True)
     announced_at = models.DateTimeField("Announced at", null=True, blank=True)
+    lock_notified_at = models.DateTimeField(null=True, blank=True, editable=False,
+                                            help_text="When the 'bidding closed' list was sent to the bidders")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -74,11 +79,20 @@ class Draw(models.Model):
         return f"{self.item.name_en} · {timezone.localtime(self.draw_date):%Y-%m-%d %H:%M}"
 
     @property
+    def bidding_closes_at(self):
+        """New bids stop BID_CUTOFF_MINUTES before the draw time."""
+        return self.draw_date - timedelta(minutes=settings.BID_CUTOFF_MINUTES)
+
+    @property
+    def bidding_open(self) -> bool:
+        return self.announced_at is None and self.bidding_closes_at > timezone.now()
+
+    @property
     def phase(self) -> str:
-        """announced / open / closed (used by the API)."""
+        """announced / open (people can bid) / closed (bids locked, waiting for the result) (used by the API)."""
         if self.announced_at:
             return "announced"
-        return "open" if self.draw_date > timezone.now() else "closed"
+        return "open" if self.bidding_closes_at > timezone.now() else "closed"
 
     @property
     def status(self) -> str:
@@ -86,7 +100,7 @@ class Draw(models.Model):
             return "Announced"
         if not self.is_published:
             return "Draft"
-        if self.draw_date > timezone.now():
+        if self.bidding_closes_at > timezone.now():
             return "Open"
         return "Closed (awaiting result)"
 
@@ -200,6 +214,7 @@ class Notification(models.Model):
         LOST = "lost", "Result announced (not won)"
         EXTENDED = "extended", "Draw extended"
         ANNOUNCEMENT = "announcement", "Announcement (message from staff)"
+        BIDS_CLOSED = "bids_closed", "Bidding closed (list of bidders)"
         DEPOSIT_APPROVED = "deposit_approved", "Deposit approved"
         DEPOSIT_REJECTED = "deposit_rejected", "Deposit rejected"
 

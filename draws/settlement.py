@@ -46,8 +46,9 @@ def settle_draw(draw_id: int) -> Settlement:
             draw.winner, draw.winning_bid, draw.announced_at = winning.customer, amount, now
             draw.save(update_fields=["winner", "winning_bid", "announced_at", "updated_at"])
             Order.objects.create(draw=draw, customer=winning.customer, amount_due=amount)
+            result_pdf = {"draw_id": draw.id, "pdf": "result"}  # the bot also sends the ranking PDF
             notes = [Notification(customer=winning.customer, draw=draw, kind=Notification.Kind.WON,
-                                  payload={**titles, "amount": f"{amount:.2f}"})]
+                                  payload={**titles, "amount": f"{amount:.2f}", **result_pdf})]
             losers = list(bids.exclude(pk=winning.pk).select_related("customer"))
             offers = make_offers(draw, [b.customer for b in losers])  # {customer_id: offer}, empty without a price
             for b in losers:
@@ -59,7 +60,7 @@ def settle_draw(draw_id: int) -> Settlement:
                              "offer_expires": offer.expires_at.isoformat()}
                 notes.append(Notification(customer=b.customer, draw=draw, kind=Notification.Kind.LOST,
                                           payload={**titles, "your_bid": f"{b.amount:.2f}",
-                                                   "winning_bid": f"{amount:.2f}", **extra}))
+                                                   "winning_bid": f"{amount:.2f}", **result_pdf, **extra}))
             Notification.objects.bulk_create(notes)
             return Settlement(draw.id, "won", winning.customer, amount, None, len(notes))
 
@@ -70,7 +71,8 @@ def settle_draw(draw_id: int) -> Settlement:
             new_date += step
         draw.draw_date = new_date
         draw.extensions += 1
-        draw.save(update_fields=["draw_date", "extensions", "updated_at"])
+        draw.lock_notified_at = None  # the next round gets its own "bidding closed" list
+        draw.save(update_fields=["draw_date", "extensions", "lock_notified_at", "updated_at"])
         notified = 0
         if draw.extensions == 1:  # tell bidders once, not on every extension
             notes = [Notification(customer=b.customer, draw=draw, kind=Notification.Kind.EXTENDED,

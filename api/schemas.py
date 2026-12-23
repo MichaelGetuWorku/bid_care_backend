@@ -122,13 +122,14 @@ class OpenDrawOut(Schema):
     description: str
     image: Optional[str] = Field(None, description="Absolute photo URL, or null")
     fee: str = Field(..., description="Bid fee in ETB, charged once, never refunded")
-    draw_date: datetime = Field(..., description="Bidding closes at this time (UTC). It moves forward if the draw is extended")
+    draw_date: datetime = Field(..., description="The result is drawn at this time (UTC). It moves forward if the draw is extended")
+    bidding_closes_at: datetime = Field(..., description="New bids stop here: 30 minutes before `draw_date` (BID_CUTOFF_MINUTES)")
     min_bid: str = Field(..., description="Lowest allowed bid, the same for every draw")
     max_bid: str = Field(..., description="Highest allowed bid, the same for every draw")
     model_config = example({
         "id": 3, "title": "Luxury Perfume 100 ml", "description": "Eau de parfum with floral and woody notes.",
         "image": "http://127.0.0.1:8000/media/items/2026/12/1001.jpg", "fee": "30.00",
-        "draw_date": "2026-12-05T15:00:00Z", "min_bid": "0.01", "max_bid": "100.00",
+        "draw_date": "2026-12-05T15:00:00Z", "bidding_closes_at": "2026-12-05T14:30:00Z", "min_bid": "0.01", "max_bid": "100.00",
     })
 
 

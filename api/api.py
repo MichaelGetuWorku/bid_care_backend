@@ -10,6 +10,7 @@ from .customers import router as customers_router
 from .draws import router as draws_router
 from .errors import ApiError
 from .offers import router as offers_router
+from .web import router as web_router
 from .notifications import router as notifications_router
 from .schemas import HealthOut
 from .wallet import router as wallet_router
@@ -67,6 +68,7 @@ api.add_router("/wallet", wallet_router)
 api.add_router("/bids", bids_router)
 api.add_router("/notifications", notifications_router)
 api.add_router("/offers", offers_router)
+api.add_router("/web", web_router)
 
 
 @api.exception_handler(ApiError)

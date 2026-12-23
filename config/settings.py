@@ -35,7 +35,15 @@ if RENDER_HOST:
 BOT_API_KEY = os.environ.get("BOT_API_KEY", "")
 
 # When nobody has a unique bid, the draw is extended by this many hours.
+# The website's "Log in with Telegram" checks Telegram's signature with the SAME bot's token (from @BotFather).
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+# Websites allowed to call /api/v1/web/ from a browser (comma separated), e.g. https://bidcare.example.com
+WEB_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("WEB_ORIGINS", "").split(",") if o.strip()]
+# Local testing only: a fake website sign-in, because Telegram's login button refuses localhost.
+WEB_DEV_LOGIN = DEBUG and os.environ.get("WEB_DEV_LOGIN", "0") == "1"
 DRAW_EXTENSION_HOURS = int(os.environ.get("DRAW_EXTENSION_HOURS", "24"))
+# Bidding closes this many minutes BEFORE the draw time; the bot then sends everyone the list of bidders (PDF).
+BID_CUTOFF_MINUTES = int(os.environ.get("BID_CUTOFF_MINUTES", "30"))
 # Second chance: customers who did not win may buy the item at this discount, for this many hours.
 SECOND_CHANCE_DISCOUNT_PERCENT = int(os.environ.get("SECOND_CHANCE_DISCOUNT_PERCENT", "10"))
 SECOND_CHANCE_HOURS = int(os.environ.get("SECOND_CHANCE_HOURS", "72"))
@@ -62,6 +70,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "config.cors.WebCorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

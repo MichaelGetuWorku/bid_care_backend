@@ -1,14 +1,20 @@
 from typing import List, Optional
 
+from datetime import timedelta
+
+from django.conf import settings
+from django.http import HttpResponse
 from django.db.models import Count
 from django.utils import timezone
 from ninja import Router
 
 from draws.constants import BID_MAX, BID_MIN
 from draws.models import Draw
+from draws.pdfs import build_pdf
 from draws.utils import mask_name, pick_language
 
-from .schemas import OpenDrawOut, PastDrawOut, UnauthorizedOut
+from .errors import ApiError
+from .schemas import ErrorOut, OpenDrawOut, PastDrawOut, UnauthorizedOut
 from .serializers import image_url as _image_url
 from .serializers import money as _money
 
@@ -24,12 +30,13 @@ def open_draws(request, lang: Optional[str] = None):
     Amharic translation falls back to English. The bid range is the same for every draw (`min_bid`, `max_bid`)."""
     lang = pick_language(lang, request.headers.get("Accept-Language", ""))
     draws = (Draw.objects.select_related("item")
-             .filter(is_published=True, announced_at__isnull=True, draw_date__gt=timezone.now())
+             .filter(is_published=True, announced_at__isnull=True,
+                     draw_date__gt=timezone.now() + timedelta(minutes=settings.BID_CUTOFF_MINUTES))
              .order_by("draw_date"))
     return [{
         "id": d.id, "title": d.item.name_for(lang), "description": d.item.description_for(lang),
         "image": _image_url(request, d.item), "fee": _money(d.fee), "draw_date": d.draw_date,
-        "min_bid": _money(BID_MIN), "max_bid": _money(BID_MAX),
+        "bidding_closes_at": d.bidding_closes_at, "min_bid": _money(BID_MIN), "max_bid": _money(BID_MAX),
     } for d in draws]
 
 
@@ -49,3 +56,29 @@ def past_draws(request, lang: Optional[str] = None):
         "winning_bid": _money(d.winning_bid), "announced_at": d.announced_at,
         "bids_count": d.n_bids,
     } for d in draws]
+
+
+@router.get("/{draw_id}/bids-pdf", response={200: bytes, 404: ErrorOut, 409: ErrorOut, 401: UnauthorizedOut},
+            summary="The bidders PDF the bot sends (stage: locked or result)")
+def bids_pdf(request, draw_id: int, stage: str = "locked", lang: Optional[str] = None):
+    """A PDF styled like the BIDCare website. Query: `stage` and `lang` (`en` or `am`).
+
+    * `locked`: bidding is closed. Lists every bidder, phone hidden in the middle (+251940****0) and every bid
+      shown as `**.**`. Only available once bidding has closed (30 minutes before the draw time).
+    * `result`: the result is announced. All bids ranked, best first, winner highlighted.
+
+    Errors: `404 DRAW_NOT_FOUND`, `409 NOT_READY` (bidding is still open / result not announced yet), `422`-style
+    `404 UNKNOWN_STAGE`."""
+    draw = Draw.objects.select_related("item", "winner").filter(pk=draw_id, is_published=True).first()
+    if draw is None:
+        raise ApiError("DRAW_NOT_FOUND", "This draw does not exist.", 404)
+    if stage not in ("locked", "result"):
+        raise ApiError("UNKNOWN_STAGE", "stage must be 'locked' or 'result'.", 404)
+    if stage == "locked" and draw.bidding_open:
+        raise ApiError("NOT_READY", "Bidding is still open.", 409)
+    if stage == "result" and draw.announced_at is None:
+        raise ApiError("NOT_READY", "The result is not announced yet.", 409)
+    lang = pick_language(lang, request.headers.get("Accept-Language", ""))
+    resp = HttpResponse(build_pdf(draw, stage, lang), content_type="application/pdf")
+    resp["Content-Disposition"] = f'inline; filename="bidcare-draw-{draw.id}-{stage}.pdf"'
+    return resp
