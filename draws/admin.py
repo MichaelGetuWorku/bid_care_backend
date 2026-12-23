@@ -7,6 +7,7 @@ from django.utils.html import format_html
 from .announcements import AnnouncementError, send_announcement
 from django.utils import timezone
 
+from .offers import open_missing_offers
 from .models import Announcement, Bid, Draw, Item, Notification, Order, SecondChanceOffer
 from .settlement import settle_draw
 
@@ -25,6 +26,12 @@ class ItemAdmin(admin.ModelAdmin):
             "Regular price. After a draw, customers who bid and did not win can buy this item at a discount "
             "(10% by default) of this price, for one week. Leave empty to offer nothing."}),
     )
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        n = open_missing_offers(obj)
+        if n:
+            self.message_user(request, f'"Buy it for less" is now open for {n} bidder(s) who did not win.')
 
     @admin.display(description="Photo")
     def photo(self, obj):

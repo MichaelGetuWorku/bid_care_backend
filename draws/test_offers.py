@@ -1,10 +1,12 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from accounts.models import Customer
-from draws.models import Notification, SecondChanceOffer
-from draws.offers import buy_offer
+from draws.models import Bid, Draw, Item, Notification, SecondChanceOffer
+from draws.offers import buy_offer, open_missing_offers
 from draws.services import BidError
 from draws.settlement import settle_draw
 from draws.test_settlement import AUTH, KEY, SettlementBase
@@ -92,3 +94,35 @@ class OfferTests(SettlementBase):
         r = self.client.post(f"/api/v1/offers/{o.id}/buy", {"telegram_id": c.telegram_id},
                              content_type="application/json", **AUTH)
         self.assertEqual((r.status_code, r.json()["code"]), (402, "INSUFFICIENT_FUNDS"))
+
+
+class LatePriceTests(TestCase):
+    """The price is added after the draw was already settled."""
+
+    def setUp(self):
+        self.item = Item.objects.create(name_en="Late", name_am="ዘግይቶ")
+        self.draw = Draw.objects.create(item=self.item, fee=Decimal("0"), is_published=True,
+                                        draw_date=timezone.now() - timedelta(minutes=1))
+        self.people = [Customer.objects.create(telegram_id=7000 + i, name=f"P{i}", phone=f"+25191100700{i}") for i in range(3)]
+        for c, amount in zip(self.people, ["1", "2", "3"]):
+            Bid.objects.create(customer=c, draw=self.draw, amount=Decimal(amount), fee=Decimal("0"))
+        settle_draw(self.draw.id)
+
+    def add_price(self):
+        self.item.price = Decimal("1000")
+        self.item.save()
+        return open_missing_offers(self.item)
+
+    def test_losers_get_the_offer_once_and_the_winner_never(self):
+        self.assertEqual(SecondChanceOffer.objects.count(), 0)
+        self.assertEqual(self.add_price(), 2)
+        self.assertEqual(self.add_price(), 0)
+        self.assertEqual(set(SecondChanceOffer.objects.values_list("customer_id", flat=True)),
+                         {self.people[1].id, self.people[2].id})
+        offer = SecondChanceOffer.objects.first()
+        self.draw.refresh_from_db()
+        self.assertEqual((offer.price, offer.expires_at), (Decimal("900.00"), self.draw.announced_at + timedelta(days=7)))
+
+    def test_nothing_after_the_week_is_over(self):
+        Draw.objects.filter(pk=self.draw.pk).update(announced_at=timezone.now() - timedelta(days=8))
+        self.assertEqual(self.add_price(), 0)

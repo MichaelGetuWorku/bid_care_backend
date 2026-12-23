@@ -21,18 +21,35 @@ def offer_price(list_price: Decimal, percent: int) -> Decimal:
     return (list_price * (Decimal(100) - percent) / Decimal(100)).quantize(CENT)
 
 
-def make_offers(draw: Draw, customers) -> dict:
+def make_offers(draw: Draw, customers, expires_at=None) -> dict:
     """One offer per customer. Returns {customer_id: offer}; empty if the item has no regular price."""
     list_price = draw.item.price
     if not list_price or list_price <= 0 or not customers:
         return {}
     pct = settings.SECOND_CHANCE_DISCOUNT_PERCENT
-    expires = timezone.now() + timedelta(hours=settings.SECOND_CHANCE_HOURS)
+    expires = expires_at or timezone.now() + timedelta(hours=settings.SECOND_CHANCE_HOURS)
     price = offer_price(list_price, pct)
     SecondChanceOffer.objects.bulk_create(
         [SecondChanceOffer(draw=draw, customer=c, list_price=list_price, discount_percent=pct, price=price,
                            expires_at=expires) for c in customers], ignore_conflicts=True)
     return {o.customer_id: o for o in SecondChanceOffer.objects.filter(draw=draw)}
+
+
+@transaction.atomic
+def open_missing_offers(item) -> int:
+    """For draws of this item that were settled while it had no regular price: give the losers their offer now.
+    The window still counts from the result, so draws announced more than SECOND_CHANCE_HOURS ago are left alone.
+    Existing offers are never changed. Returns how many offers were created."""
+    window = timedelta(hours=settings.SECOND_CHANCE_HOURS)
+    created = 0
+    draws = Draw.objects.select_for_update(of=("self",)).filter(
+        item=item, winner__isnull=False, announced_at__gt=timezone.now() - window)
+    for draw in draws.select_related("item"):
+        have = set(SecondChanceOffer.objects.filter(draw=draw).values_list("customer_id", flat=True))
+        losers = list(Customer.objects.filter(bids__draw=draw).exclude(pk=draw.winner_id).exclude(pk__in=have).distinct())
+        if losers and make_offers(draw, losers, draw.announced_at + window):
+            created += len(losers)
+    return created
 
 
 @transaction.atomic
