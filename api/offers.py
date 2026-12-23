@@ -10,7 +10,7 @@ from .customers import get_customer_or_404
 from .schemas import (BuyOfferIn, BuyOfferOut, ErrorOut, InsufficientFundsOut, OfferOut, UnauthorizedOut)
 from .serializers import image_url, money
 
-router = Router(tags=["Second chance"])
+router = Router(tags=["Buy it for less"])
 AUTH = {401: UnauthorizedOut}
 
 

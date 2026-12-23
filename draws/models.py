@@ -28,7 +28,7 @@ class Item(models.Model):
     image = models.ImageField(upload_to="items/%Y/%m/", help_text="Product photo. It is resized automatically.")
     price = models.DecimalField("Regular price (ETB)", max_digits=12, decimal_places=2, null=True, blank=True,
                                 help_text="What the item normally costs. Customers who do not win a draw can buy "
-                                          "it at a discount of this price. Leave empty to offer no second chance.")
+                                          "it at a discount of this price. Leave empty to turn 'Buy it for less' off.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -187,6 +187,7 @@ class SecondChanceOffer(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name, verbose_name_plural = "Buy it for less offer", "Buy it for less"
         ordering = ["-created_at", "-id"]
         constraints = [models.UniqueConstraint(fields=["draw", "customer"], name="one_offer_per_customer_per_draw")]
 

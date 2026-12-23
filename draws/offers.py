@@ -1,4 +1,4 @@
-"""Second chance: customers who did not win can buy the item from us at a discount.
+""""Buy it for less": customers who did not win can buy the item from us at a discount.
 
 Offers are created when a draw is settled. Buying is one database transaction: the wallet is charged
 and the offer is marked bought together, or nothing changes."""
@@ -57,7 +57,7 @@ def buy_offer(*, telegram_id: int, offer_id: int) -> tuple[SecondChanceOffer, De
                        {"balance": f"{balance:.2f}", "required": f"{offer.price:.2f}"})
     entry = Transaction.objects.create(
         customer=customer, kind=Transaction.Kind.PURCHASE, amount=-offer.price,
-        note=f"Second chance · {offer.draw.item.name_en} (draw #{offer.draw_id})")
+        note=f"Buy it for less · {offer.draw.item.name_en} (draw #{offer.draw_id})")
     offer.status, offer.purchase_transaction, offer.purchased_at = SecondChanceOffer.Status.PURCHASED, entry, timezone.now()
     offer.save(update_fields=["status", "purchase_transaction", "purchased_at"])
     return offer, balance - offer.price

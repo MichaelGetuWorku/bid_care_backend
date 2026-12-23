@@ -251,7 +251,7 @@ def my_orders(request):
 
 
 @router.get("/me/offers", auth=WebToken(), response={200: List[MyOfferOut], 401: ErrorOut},
-            summary="My second-chance offers (buying happens in the bot)")
+            summary="My Buy it for less offers (buying happens in the bot)")
 def my_offers(request):
     c = _mine(request)
     rows = SecondChanceOffer.objects.filter(customer=c).select_related("draw__item")[:HISTORY_LIMIT] if c else []

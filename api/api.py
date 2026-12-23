@@ -40,7 +40,7 @@ The API behind the **AdisBeauty Telegram bot**: customers, draws, bids, the wall
 * **Errors** are JSON: `{"code": "DUPLICATE_AMOUNT", "message": "...", ...extra fields}`. The bot translates the **code**; the message is English for developers.
 
 ### Typical flow
-`register` → `wallet/payment-info` → `wallet/{id}/deposits` *(staff approve the receipt)* → `draws/open` → `bids/place` → *(the draw closes, the winner is picked, messages are queued)* → `notifications/pending` → `notifications/{id}/result` → `customers/{id}/orders`, `offers/{id}` (10% second chance for those who did not win)
+`register` → `wallet/payment-info` → `wallet/{id}/deposits` *(staff approve the receipt)* → `draws/open` → `bids/place` → *(the draw closes, the winner is picked, messages are queued)* → `notifications/pending` → `notifications/{id}/result` → `customers/{id}/orders`, `offers/{id}` ("Buy it for less": 10% off for one week for those who did not win)
 
 The lowest amount that **exactly one** customer entered wins (bids 2, 2, 4, 5, 5 → **4** wins). If nobody is unique the draw is extended.
 """

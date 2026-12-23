@@ -21,9 +21,9 @@ class ItemAdmin(admin.ModelAdmin):
         ("English", {"fields": ("name_en", "description_en")}),
         ("አማርኛ (Amharic)", {"fields": ("name_am", "description_am")}),
         ("Photo", {"fields": ("image", "preview")}),
-        ("Second chance", {"fields": ("price",), "description":
+        ("Buy it for less", {"fields": ("price",), "description":
             "Regular price. After a draw, customers who bid and did not win can buy this item at a discount "
-            "(10% by default) of this price. Leave empty to offer nothing."}),
+            "(10% by default) of this price, for one week. Leave empty to offer nothing."}),
     )
 
     @admin.display(description="Photo")

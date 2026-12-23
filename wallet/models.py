@@ -19,7 +19,7 @@ class Transaction(models.Model):
         DEPOSIT = "deposit", "Deposit"
         BID_FEE = "bid_fee", "Bid fee"
         ADJUSTMENT = "adjustment", "Manual adjustment"
-        PURCHASE = "purchase", "Second-chance purchase"
+        PURCHASE = "purchase", "Buy it for less purchase"
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="transactions")
     kind = models.CharField(max_length=20, choices=Kind.choices)
