@@ -8,7 +8,7 @@ from draws.utils import pick_language
 
 from .customers import get_customer_or_404
 from .schemas import (BuyOfferIn, BuyOfferOut, ErrorOut, InsufficientFundsOut, OfferOut, UnauthorizedOut)
-from .serializers import image_url, money
+from .serializers import delivery_fields, image_url, money
 
 router = Router(tags=["Buy it for less"])
 AUTH = {401: UnauthorizedOut}
@@ -18,7 +18,7 @@ def offer_out(request, o: SecondChanceOffer, lang: str) -> dict:
     return {"id": o.id, "draw_id": o.draw_id, "title": o.draw.item.name_for(lang),
             "image": image_url(request, o.draw.item), "list_price": money(o.list_price),
             "discount_percent": o.discount_percent, "price": money(o.price), "state": o.state,
-            "expires_at": o.expires_at}
+            "expires_at": o.expires_at, **delivery_fields(o)}
 
 
 @router.get("/{telegram_id}", response={200: List[OfferOut], 404: ErrorOut, **AUTH},

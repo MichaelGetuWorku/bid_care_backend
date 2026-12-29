@@ -77,4 +77,6 @@ def buy_offer(*, telegram_id: int, offer_id: int) -> tuple[SecondChanceOffer, De
         note=f"Buy it for less · {offer.draw.item.name_en} (draw #{offer.draw_id})")
     offer.status, offer.purchase_transaction, offer.purchased_at = SecondChanceOffer.Status.PURCHASED, entry, timezone.now()
     offer.save(update_fields=["status", "purchase_transaction", "purchased_at"])
+    from .delivery import ensure_delivery  # here: delivery.py imports from this package too
+    ensure_delivery(offer=offer)
     return offer, balance - offer.price

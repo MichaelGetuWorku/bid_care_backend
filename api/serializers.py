@@ -33,3 +33,9 @@ def bid_out(request, bid, lang: str) -> dict:
         "winning_bid": money(draw.winning_bid) if phase == "announced" and draw.winning_bid is not None else None,
         "won": phase == "announced" and draw.winner_id == bid.customer_id and bid.amount == draw.winning_bid,
     }
+
+
+def delivery_fields(source) -> dict:
+    """{delivery_id, delivery_status} of an order or an offer (None until it is paid for)."""
+    d = getattr(source, "delivery", None)
+    return {"delivery_id": d.id if d else None, "delivery_status": d.status if d else None}

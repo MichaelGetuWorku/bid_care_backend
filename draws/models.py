@@ -204,6 +204,68 @@ class SecondChanceOffer(models.Model):
         return "expired" if self.is_expired else self.status
 
 
+class Delivery(models.Model):
+    """Getting a paid-for item to the customer: a won prize (order) or a "Buy it for less" purchase (offer)."""
+
+    class Status(models.TextChoices):
+        AWAITING_ADDRESS = "awaiting_address", "Waiting for the address"
+        PREPARING = "preparing", "Preparing"
+        OUT = "out_for_delivery", "Out for delivery"
+        DELIVERED = "delivered", "Delivered"
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="deliveries")
+    order = models.OneToOneField(Order, null=True, blank=True, on_delete=models.PROTECT, related_name="delivery")
+    offer = models.OneToOneField(SecondChanceOffer, null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="delivery")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.AWAITING_ADDRESS)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    map_link = models.CharField("Map link", max_length=500, blank=True)
+    address_text = models.TextField("Place described by the customer", blank=True)
+    instructions = models.TextField("Extra instructions", blank=True)
+    photo = models.ImageField("Attached photo", upload_to="delivery/%Y/%m/", blank=True)
+    courier_note = models.CharField("Message to the customer", max_length=300, blank=True,
+                                    help_text="Shown to the customer, e.g. the courier's name and phone or the "
+                                              "expected time. Fill it in BEFORE sending the item out.")
+    created_at = models.DateTimeField("Paid at", auto_now_add=True)
+    address_at = models.DateTimeField("Address received", null=True, blank=True)
+    out_at = models.DateTimeField("Sent out", null=True, blank=True)
+    delivered_at = models.DateTimeField("Delivered at", null=True, blank=True)
+
+    class Meta:
+        verbose_name_plural = "Deliveries"
+        ordering = ["-created_at", "-id"]
+        constraints = [models.CheckConstraint(
+            condition=models.Q(order__isnull=False, offer__isnull=True) | models.Q(order__isnull=True, offer__isnull=False),
+            name="delivery_has_one_source")]
+
+    def __str__(self) -> str:
+        return f"{self.item.name_en} → {self.customer}"
+
+    @property
+    def draw(self):
+        return self.order.draw if self.order_id else self.offer.draw
+
+    @property
+    def item(self):
+        return self.draw.item
+
+    @property
+    def source(self) -> str:
+        return "order" if self.order_id else "offer"
+
+    @property
+    def amount(self):
+        return self.order.amount_due if self.order_id else self.offer.price
+
+    @property
+    def maps_url(self) -> str:
+        """A Google Maps link for the shared location, else the link the customer sent."""
+        if self.latitude is not None and self.longitude is not None:
+            return f"https://www.google.com/maps?q={self.latitude:.6f},{self.longitude:.6f}"
+        return self.map_link
+
+
 class Notification(models.Model):
     """A message waiting to be sent to a customer through the bot (an outbox).
 
@@ -218,6 +280,8 @@ class Notification(models.Model):
         BIDS_CLOSED = "bids_closed", "Bidding closed (list of bidders)"
         DEPOSIT_APPROVED = "deposit_approved", "Deposit approved"
         DEPOSIT_REJECTED = "deposit_rejected", "Deposit rejected"
+        DELIVERY_OUT = "delivery_out", "Out for delivery"
+        DELIVERY_DONE = "delivery_done", "Delivered"
 
     MAX_ATTEMPTS = 5
 

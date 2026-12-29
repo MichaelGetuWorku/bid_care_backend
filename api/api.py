@@ -6,6 +6,7 @@ from draws.services import BidError
 
 from .auth import BotApiKey
 from .bids import router as bids_router
+from .delivery import router as delivery_router
 from .customers import router as customers_router
 from .draws import router as draws_router
 from .errors import ApiError
@@ -68,6 +69,7 @@ api.add_router("/wallet", wallet_router)
 api.add_router("/bids", bids_router)
 api.add_router("/notifications", notifications_router)
 api.add_router("/offers", offers_router)
+api.add_router("", delivery_router)
 api.add_router("/web", web_router)
 
 

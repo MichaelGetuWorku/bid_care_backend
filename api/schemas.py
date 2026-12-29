@@ -240,6 +240,8 @@ class OrderOut(Schema):
     amount_due: str
     status: str = Field(..., description="pending (awaiting payment), paid or cancelled")
     created_at: datetime
+    delivery_id: Optional[int] = Field(None, description="Once paid")
+    delivery_status: Optional[str] = Field(None, description="awaiting_address, preparing, out_for_delivery or delivered")
     model_config = example({"id": 7, "draw_id": 1, "title": "Nail Polish Collection",
                             "image": "http://127.0.0.1:8000/media/items/2026/12/2001.jpg",
                             "amount_due": "3.47", "status": "pending", "created_at": "2026-12-01T15:00:00Z"})
@@ -251,7 +253,7 @@ class NotificationOut(Schema):
     id: int
     telegram_id: int
     language: str = Field(..., description="The customer's language: en or am")
-    kind: str = Field(..., description="won, lost, extended, announcement, deposit_approved or deposit_rejected")
+    kind: str = Field(..., description="won, lost, extended, announcement, bids_closed, deposit_approved, deposit_rejected, delivery_out or delivery_done")
     payload: Dict[str, Any]
     model_config = example({"id": 55, "telegram_id": 123456789, "language": "am", "kind": "won",
                             "payload": {"title_en": "Luxury Perfume 100 ml", "title_am": "ቅንጡ ሽቶ 100 ሚሊ", "amount": "3.47"}})
@@ -301,6 +303,8 @@ class OfferOut(Schema):
     price: str = Field(..., description="What the customer pays (list price minus the discount)")
     state: str = Field(..., description="open, expired, purchased (bought, waiting for delivery) or delivered")
     expires_at: datetime
+    delivery_id: Optional[int] = None
+    delivery_status: Optional[str] = None
     model_config = example({"id": 9, "draw_id": 3, "title": "Luxury Perfume 100 ml", "image": None,
                             "list_price": "2000.00", "discount_percent": 10, "price": "1800.00", "state": "open",
                             "expires_at": "2026-12-06T15:00:00Z"})
@@ -314,3 +318,26 @@ class BuyOfferIn(Schema):
 class BuyOfferOut(Schema):
     offer: OfferOut
     balance: str = Field(..., description="Wallet balance after paying")
+
+
+# ----------------------------------------------------------------------------- payment and delivery
+class PayOrderIn(Schema):
+    telegram_id: int = Field(..., gt=0)
+
+
+class PayOrderOut(Schema):
+    order_id: int
+    delivery_id: int
+    amount: str
+    balance: str
+
+
+class DeliveryOut(Schema):
+    id: int
+    title: str
+    source: str = Field(..., description="order (a won prize) or offer (Buy it for less)")
+    status: str
+    address_text: str
+    map_url: str
+    instructions: str
+    courier_note: str

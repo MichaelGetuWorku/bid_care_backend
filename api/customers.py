@@ -13,7 +13,7 @@ from wallet.services import get_balance
 from .errors import ApiError
 from .schemas import (CustomerOut, CustomerPatchIn, ErrorOut, BidSlotsOut, MyBidOut, OrderOut, RegisterIn, RegisterOut,
                       UnauthorizedOut, ValidationErrorOut)
-from .serializers import bid_out, image_url, money
+from .serializers import bid_out, image_url, money, delivery_fields
 
 router = Router(tags=["Customers"])
 AUTH = {401: UnauthorizedOut}
@@ -148,7 +148,7 @@ def my_orders(request, telegram_id: int, lang: Optional[str] = None):
     Query: `lang` = `en` or `am`. Errors: `404 CUSTOMER_NOT_FOUND`."""
     customer = get_customer_or_404(telegram_id)
     lang = pick_language(lang, request.headers.get("Accept-Language", ""))
-    orders = Order.objects.filter(customer=customer).select_related("draw__item").order_by("-created_at", "-id")
+    orders = Order.objects.filter(customer=customer).select_related("draw__item", "delivery").order_by("-created_at", "-id")
     return [{"id": o.id, "draw_id": o.draw_id, "title": o.draw.item.name_for(lang),
              "image": image_url(request, o.draw.item), "amount_due": money(o.amount_due),
-             "status": o.status, "created_at": o.created_at} for o in orders]
+             "status": o.status, "created_at": o.created_at, **delivery_fields(o)} for o in orders]

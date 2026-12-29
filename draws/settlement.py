@@ -53,10 +53,10 @@ def settle_draw(draw_id: int) -> Settlement:
             winning = bids.select_related("customer").get(amount=amount)
             draw.winner, draw.winning_bid, draw.announced_at = winning.customer, amount, now
             draw.save(update_fields=["winner", "winning_bid", "announced_at", "updated_at"])
-            Order.objects.create(draw=draw, customer=winning.customer, amount_due=amount)
+            order = Order.objects.create(draw=draw, customer=winning.customer, amount_due=amount)
             result_pdf = {"draw_id": draw.id, "pdf": "result"}  # the bot also sends the ranking PDF
             notes = [Notification(customer=winning.customer, draw=draw, kind=Notification.Kind.WON,
-                                  payload={**titles, "amount": f"{amount:.2f}", **result_pdf})]
+                                  payload={**titles, "amount": f"{amount:.2f}", "order_id": order.id, **result_pdf})]
             # One message per person, however many bids they placed. The winner gets no "lost" message.
             losers = _bidders(bids.exclude(customer=winning.customer))
             offers = make_offers(draw, [c for c, _ in losers])  # {customer_id: offer}, empty without a price

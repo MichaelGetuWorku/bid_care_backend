@@ -22,7 +22,7 @@ from ninja.security import HttpBearer
 from accounts import telegram_login
 from accounts.models import AppWaitlistEntry, Customer
 from django.db.models import Count
-from draws.models import Bid, Draw, Order, SecondChanceOffer
+from draws.models import Bid, Delivery, Draw, Order, SecondChanceOffer
 from draws.ranking import ranking
 from draws.utils import mask_name
 from wallet.models import DepositRequest, Transaction
@@ -357,3 +357,39 @@ def result_detail(request, draw_id: int):
         raise ApiError("RESULT_NOT_FOUND", "No announced result for this draw.", 404)
     rows = ranking(d)
     return {**_result(request, d, len(rows)), "rows": rows}
+
+
+# ---------------------------------------------------------------------------------------------
+# Delivery tracking: the signed-in person's own deliveries, in detail. Read-only, like the rest.
+# ---------------------------------------------------------------------------------------------
+class MyDeliveryOut(Schema):
+    id: int
+    title_en: str
+    title_am: str
+    image: Optional[str]
+    source: str      # order (a won prize) or offer (Buy it for less)
+    amount: str
+    status: str      # awaiting_address, preparing, out_for_delivery or delivered
+    address_text: str
+    map_url: str
+    instructions: str
+    has_photo: bool
+    courier_note: str
+    paid_at: datetime
+    address_at: Optional[datetime]
+    out_at: Optional[datetime]
+    delivered_at: Optional[datetime]
+
+
+@router.get("/me/deliveries", auth=WebToken(), response={200: List[MyDeliveryOut], 401: ErrorOut},
+            summary="Track my deliveries")
+def my_deliveries(request):
+    c = _mine(request)
+    rows = (Delivery.objects.filter(customer=c).select_related("order__draw__item", "offer__draw__item")[:HISTORY_LIMIT]
+            if c else [])
+    return [{"id": d.id, "title_en": d.item.name_en, "title_am": d.item.name_for("am"), "image": image_url(request, d.item),
+             "source": d.source, "amount": money(d.amount), "status": d.status, "address_text": d.address_text,
+             "map_url": d.maps_url if d.maps_url.startswith(("https://", "http://")) else "",
+             "instructions": d.instructions, "has_photo": bool(d.photo), "courier_note": d.courier_note,
+             "paid_at": d.created_at, "address_at": d.address_at, "out_at": d.out_at, "delivered_at": d.delivered_at}
+            for d in rows]

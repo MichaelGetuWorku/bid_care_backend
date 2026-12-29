@@ -125,6 +125,17 @@ A message is given up on after 5 failed attempts, or at once if the customer blo
    * bid **2** → 2 appears three times; the fake bidder with 4 wins and you get a "not won" message.
 4. Wait for the date (with `runserver` running, or `settle_draws --loop 30` in a second terminal). Check the console, the bot and the admin.
 
+## Payment and delivery
+1. The winner gets a **Pay** button in the bot (or uses Profile → View orders). The amount is taken from the wallet.
+   "Buy it for less" purchases are paid the same way.
+2. The bot then asks where to deliver: a shared location, a Google Maps link or a description, plus optional
+   instructions or a photo.
+3. In the admin, open **Items & Draws → Deliveries**. Optionally write a *message to the customer* (courier, time)
+   and save, then select the row and run **Send out for delivery**, and later **Mark delivered**. The customer is
+   told at both steps and can follow it in the bot (short) and on the website (detailed).
+
+Uploaded delivery photos are stored under `media/`; on a host without a persistent disk they are lost on redeploy.
+
 ## 10. API documentation (Swagger)
 Open **http://127.0.0.1:8000/api/v1/docs** while the server runs with `DEBUG=1`. The raw spec (for Postman or
 code generators) is at **http://127.0.0.1:8000/api/v1/openapi.json**. Both are switched off when `DEBUG=0`.
@@ -187,6 +198,9 @@ Start the backend first, then the bot. Register in Telegram → the customer sho
 | POST | `/wallet/{id}/demo-deposit` | Test money (only while demo deposits are allowed) |
 | POST | `/bids/place` | Charge the fee and place a bid |
 | GET | `/customers/{id}/orders?lang=am` | What the customer won and owes |
+| POST | `/orders/{order_id}/pay` | The winner pays from the wallet |
+| GET | `/deliveries/{telegram_id}` | The customer's deliveries and their status |
+| POST | `/deliveries/{delivery_id}/address` | Location / description / instructions / photo |
 | GET | `/notifications/pending` | (bot) messages waiting to be sent; claimed for 5 minutes |
 | POST | `/notifications/{id}/result` | (bot) `delivered` / `failed` / `retry` |
 | GET | `/health` | Is it running (no key needed) |

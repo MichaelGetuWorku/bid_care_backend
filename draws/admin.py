@@ -4,11 +4,12 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 
+from .delivery import ensure_delivery, mark_delivered as deliver, send_out
 from .announcements import AnnouncementError, send_announcement
 from django.utils import timezone
 
 from .offers import open_missing_offers
-from .models import Announcement, Bid, Draw, Item, Notification, Order, SecondChanceOffer
+from .models import Announcement, Bid, Delivery, Draw, Item, Notification, Order, SecondChanceOffer
 from .settlement import settle_draw
 
 
@@ -124,6 +125,13 @@ class OrderAdmin(admin.ModelAdmin):
     list_filter = ("status", "created_at")
     search_fields = ("customer__name", "customer__phone", "draw__item__name_en")
     readonly_fields = ("draw", "customer", "amount_due", "created_at", "paid_at")
+
+    def save_model(self, request, obj, form, change):
+        if obj.status == Order.Status.PAID and not obj.paid_at:  # paid outside the bot, marked by staff
+            obj.paid_at = timezone.now()
+        super().save_model(request, obj, form, change)
+        if obj.status == Order.Status.PAID:
+            ensure_delivery(order=obj)
 
     def has_add_permission(self, request):
         return False
@@ -270,6 +278,69 @@ class SecondChanceOfferAdmin(admin.ModelAdmin):
 
     @admin.action(description="Mark selected bought offers as delivered")
     def mark_delivered(self, request, queryset):
-        n = queryset.filter(status=SecondChanceOffer.Status.PURCHASED).update(
-            status=SecondChanceOffer.Status.DELIVERED, delivered_at=timezone.now())
+        bought = queryset.filter(status=SecondChanceOffer.Status.PURCHASED)
+        n = sum(deliver(ensure_delivery(offer=o).id) for o in bought)
         self.message_user(request, f"{n} offer(s) marked as delivered.")
+
+
+@admin.register(Delivery)
+class DeliveryAdmin(admin.ModelAdmin):
+    """What to deliver and where. 1) Wait for the address. 2) Write a message for the customer if useful, save.
+    3) Select it and "Send out for delivery". 4) "Mark delivered". The customer is told at steps 3 and 4."""
+
+    list_display = ("created_at", "item_name", "customer", "phone", "status", "place", "map", "out_at", "delivered_at")
+    list_filter = ("status", "created_at")
+    search_fields = ("customer__name", "customer__phone", "address_text")
+    actions = ["send_out_selected", "mark_delivered_selected"]
+    fields = ("customer", "phone", "item_name", "paid", "status", "map", "address_text", "instructions", "photo_preview",
+              "courier_note", "created_at", "address_at", "out_at", "delivered_at")
+    readonly_fields = tuple(f for f in fields if f != "courier_note")
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("customer", "order__draw__item", "offer__draw__item")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="Item")
+    def item_name(self, obj):
+        kind = "prize" if obj.source == "order" else "buy it for less"
+        return f"{obj.item.name_en} ({kind})"
+
+    @admin.display(description="Phone")
+    def phone(self, obj):
+        return obj.customer.phone
+
+    @admin.display(description="Amount paid")
+    def paid(self, obj):
+        return f"{obj.amount:.2f} ETB"
+
+    @admin.display(description="Place")
+    def place(self, obj):
+        return obj.address_text[:60] or "—"
+
+    @admin.display(description="Map")
+    def map(self, obj):
+        url = obj.maps_url
+        if not url.startswith(("https://", "http://")):
+            return "—"
+        return format_html('<a href="{}" target="_blank" rel="noopener noreferrer">Open map</a>', url)
+
+    @admin.display(description="Attached photo")
+    def photo_preview(self, obj):
+        if not obj.photo:
+            return "—"
+        return format_html('<a href="{0}" target="_blank"><img src="{0}" style="max-height:220px;border-radius:8px"></a>', obj.photo.url)
+
+    @admin.action(description="Send out for delivery (tells the customer)")
+    def send_out_selected(self, request, queryset):
+        n = sum(send_out(d.id) for d in queryset)
+        skipped = queryset.count() - n
+        self.message_user(request, f"{n} sent out." + (f" {skipped} skipped: no address yet, or already sent." if skipped else ""))
+
+    @admin.action(description="Mark delivered (tells the customer)")
+    def mark_delivered_selected(self, request, queryset):
+        self.message_user(request, f"{sum(deliver(d.id) for d in queryset)} marked delivered.")

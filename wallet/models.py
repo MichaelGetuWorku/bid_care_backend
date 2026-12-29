@@ -20,6 +20,7 @@ class Transaction(models.Model):
         BID_FEE = "bid_fee", "Bid fee"
         ADJUSTMENT = "adjustment", "Manual adjustment"
         PURCHASE = "purchase", "Buy it for less purchase"
+        PRIZE_PAYMENT = "prize_payment", "Prize payment"
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="transactions")
     kind = models.CharField(max_length=20, choices=Kind.choices)
