@@ -25,7 +25,7 @@ except ImportError:
         Swagger = None
 
 DESCRIPTION = """
-The API behind the **AdisBeauty Telegram bot**: customers, draws, bids, the wallet, winner notifications.
+The API behind the **addisbeauty Telegram bot**: customers, draws, bids, the wallet, winner notifications.
 
 ### Try it here
 1. Click **Authorize** (top right) and paste the value of `BOT_API_KEY` from the backend's `.env`. It is remembered in this browser.
@@ -55,7 +55,7 @@ if Swagger is not None:
         extra["docs"] = Swagger()
 
 api = NinjaAPI(
-    title="AdisBeauty Bot API",
+    title="addisbeauty Bot API",
     version="1.0.0",
     description=DESCRIPTION,
     auth=BotApiKey(),

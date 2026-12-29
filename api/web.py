@@ -1,8 +1,8 @@
-"""Endpoints for the public AdisBeauty website (the React landing page). No bot key: a visitor's browser
+"""Endpoints for the public addisbeauty website (the React landing page). No bot key: a visitor's browser
 cannot keep a secret, so these only ever expose public information or the signed-in person's OWN data.
 
     POST /web/telegram-login   "Log in with Telegram": checks Telegram's signature, returns a login token
-    GET  /web/me               who is signed in + their AdisBeauty account (needs the token)
+    GET  /web/me               who is signed in + their addisbeauty account (needs the token)
     GET  /web/draws            the draws open now (public, same as the bot shows)
     POST /web/waitlist         "tell me when the mobile app launches"
 """
@@ -104,7 +104,7 @@ def telegram_login_view(request):
     """Send exactly what Telegram's login widget gave the page: `id`, `first_name`, `last_name`, `username`,
     `photo_url`, `auth_date` and `hash` (every field, unchanged). The signature is checked with the bot token.
 
-    * `registered: true`: this Telegram account already has a AdisBeauty account (made in the bot).
+    * `registered: true`: this Telegram account already has a addisbeauty account (made in the bot).
     * `registered: false`: the person is signed in but has not registered yet. Registration needs a phone
       number, which only the bot can ask for, so the website sends them to the bot.
 

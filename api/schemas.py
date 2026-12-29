@@ -277,7 +277,7 @@ class PaymentInfoOut(Schema):
     telebirr_number: str
     account_name: str
     note: str = Field(..., description="Extra instruction in the requested language (may be empty)")
-    model_config = example({"telebirr_number": "0911000000", "account_name": "AdisBeauty", "note": ""})
+    model_config = example({"telebirr_number": "0911000000", "account_name": "addisbeauty", "note": ""})
 
 
 class DepositOut(Schema):

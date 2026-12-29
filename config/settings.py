@@ -1,4 +1,4 @@
-"""Django settings for the AdisBeauty backend. Values come from the .env file."""
+"""Django settings for the addisbeauty backend. Values come from the .env file."""
 import os
 from pathlib import Path
 
@@ -74,6 +74,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "config.cors.WebCorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # serves the admin's CSS, JS and logo when DEBUG=0
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -89,7 +90,7 @@ ASGI_APPLICATION = "config.asgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],  # our admin theme overrides Django's base_site.html
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -125,6 +126,8 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Find static files inside the installed apps, so deploying needs no "collectstatic" step.
+WHITENOISE_USE_FINDERS = True
 
 # Uploaded photos (items). In production serve /media/ with nginx or use cloud storage.
 MEDIA_URL = "media/"

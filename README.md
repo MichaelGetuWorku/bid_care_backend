@@ -1,4 +1,4 @@
-# AdisBeauty backend (Django)
+# addisbeauty backend (Django)
 
 Customers (registration + language), items & draws (English/Amharic, photos), the wallet ledger, bids,
 draw settlement (lowest unique bid wins, otherwise the draw is extended), winner notifications, and the admin page.

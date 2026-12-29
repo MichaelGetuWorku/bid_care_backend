@@ -1,4 +1,4 @@
-"""The two PDFs the Telegram bot sends for a draw, styled like the AdisBeauty website (plum, gold, cream).
+"""The two PDFs the Telegram bot sends for a draw, styled like the addisbeauty website (plum and white).
 
 * "locked":  bidding just closed. Everyone who bid, with the phone hidden in the middle and the bid shown as **.**
 * "result":  the result is out. All bids ranked, best first; the winner is highlighted.
@@ -25,9 +25,11 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from .models import Draw
 from .ranking import participants, ranking
 
-INK, PLUM, GOLD = colors.HexColor("#1d1233"), colors.HexColor("#3a1d5c"), colors.HexColor("#e2b04a")
-CREAM, TINT, LINE = colors.HexColor("#fbf6f1"), colors.HexColor("#f4ece6"), colors.HexColor("#e6dcd3")
-MUTED, ROSE, WIN = colors.HexColor("#6d647a"), colors.HexColor("#e0476b"), colors.HexColor("#fff3cf")
+# brand: plum and white; the rest are tints and shades of it
+INK, PLUM = colors.HexColor("#3d1834"), colors.HexColor("#6b2d5c")
+CREAM, TINT, LINE = colors.HexColor("#fcf5f8"), colors.HexColor("#f5e7ef"), colors.HexColor("#ebdbe4")
+MUTED, WIN = colors.HexColor("#6f5f6a"), colors.HexColor("#f6d9ea")
+LOGO = Path(__file__).parent / "static" / "brand" / "logo-white.png"
 
 FONT_DIR = Path(__file__).parent / "fonts"
 _ETHIOPIC = re.compile(r"([\u1200-\u139f\u2d80-\u2ddf\uab00-\uab2f]+)")
@@ -90,17 +92,6 @@ def rich(text: str, bold: bool = False) -> str:
     return _ETHIOPIC.sub(lambda m: f'<font name="{face}">{m.group(1)}</font>', text)
 
 
-def _logo(canvas, x, y, size):
-    """The AdisBeauty mark: a rounded square with a bold gold A."""
-    canvas.saveState()
-    canvas.setFillColor(colors.Color(1, 1, 1, alpha=0.12))
-    canvas.roundRect(x, y, size, size, size * 0.25, stroke=0, fill=1)
-    canvas.setFillColor(GOLD)
-    canvas.setFont("Helvetica-Bold", size * 0.7)
-    canvas.drawCentredString(x + size / 2, y + size * 0.2, "A")
-    canvas.restoreState()
-
-
 def _page(label: str, made: str, foot: str):
     def draw(canvas, doc):
         w, h = A4
@@ -108,17 +99,11 @@ def _page(label: str, made: str, foot: str):
         canvas.setFillColor(CREAM)
         canvas.rect(0, 0, w, h, stroke=0, fill=1)
         band = 30 * mm
-        canvas.setFillColor(INK)
+        canvas.setFillColor(PLUM)
         canvas.rect(0, h - band, w, band, stroke=0, fill=1)
-        canvas.setFillColor(PLUM)  # a soft second colour on the right, like the website's hero
-        canvas.rect(w * 0.55, h - band, w * 0.45, band, stroke=0, fill=1)
-        _logo(canvas, 18 * mm, h - band + 7 * mm, 16 * mm)
-        canvas.setFillColor(colors.white)
-        canvas.setFont("Helvetica-Bold", 22)
-        canvas.drawString(38 * mm, h - band + 12.5 * mm, "Adis")
-        canvas.setFillColor(GOLD)
-        canvas.drawString(38 * mm + canvas.stringWidth("Adis", "Helvetica-Bold", 22), h - band + 12.5 * mm, "Beauty")
-        canvas.setFillColor(colors.HexColor("#d9cfe8"))
+        canvas.drawImage(str(LOGO), 18 * mm, h - band + 10 * mm, width=49 * mm, height=10 * mm,
+                         preserveAspectRatio=True, anchor="w", mask="auto")
+        canvas.setFillColor(colors.HexColor("#f6d9ea"))
         canvas.setFont("Helvetica", 9)
         canvas.drawRightString(w - 18 * mm, h - band + 12.5 * mm, label)
         canvas.setFillColor(MUTED)
@@ -147,7 +132,7 @@ def _styles(am: bool):
 
 def _stat_boxes(pairs, st, width):
     """A row of small cards: [(label, value), ...]."""
-    cells = [[Paragraph(f'<font size="8" color="#6d647a">{rich(k)}</font>', st["cell"]), Paragraph(rich(v, True), st["big"])]
+    cells = [[Paragraph(f'<font size="8" color="#6f5f6a">{rich(k)}</font>', st["cell"]), Paragraph(rich(v, True), st["big"])]
              for k, v in pairs]
     t = Table([[c for c in cells]], colWidths=[width / len(cells)] * len(cells))
     t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("INNERGRID", (0, 0), (-1, -1), 0.6, LINE),
@@ -167,8 +152,8 @@ def _table(header, rows, widths, st, highlight=()):
     for i in range(1, len(data)):
         style.append(("BACKGROUND", (0, i), (-1, i), colors.white if i % 2 else TINT))
     for i in highlight:  # winner row
-        style += [("BACKGROUND", (0, i), (-1, i), WIN), ("LINEABOVE", (0, i), (-1, i), 1.2, GOLD),
-                  ("LINEBELOW", (0, i), (-1, i), 1.2, GOLD)]
+        style += [("BACKGROUND", (0, i), (-1, i), WIN), ("LINEABOVE", (0, i), (-1, i), 1.2, PLUM),
+                  ("LINEBELOW", (0, i), (-1, i), 1.2, PLUM)]
     t.setStyle(TableStyle(style))
     return t
 
@@ -180,7 +165,7 @@ def build_pdf(draw: Draw, stage: str, lang: str = "en") -> bytes:
     width = A4[0] - 36 * mm
     title = draw.item.name_for(lang)
     when = timezone.localtime(draw.draw_date).strftime("%d %b %Y, %H:%M")
-    made = f"{TEXT['en']['made']} {timezone.localtime(timezone.now()):%d %b %Y, %H:%M} · AdisBeauty"  # canvas text: Latin only
+    made = f"{TEXT['en']['made']} {timezone.localtime(timezone.now()):%d %b %Y, %H:%M} · addisbeauty"  # canvas text: Latin only
     story = [Spacer(1, 4 * mm), Paragraph(rich(tx["locked_title" if stage == "locked" else "result_title"]), st["sub"]),
              Paragraph(rich(title), st["h1"])]
 
@@ -221,7 +206,7 @@ def build_pdf(draw: Draw, stage: str, lang: str = "en") -> bytes:
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=38 * mm, bottomMargin=22 * mm,
-                            title=f"AdisBeauty · {draw.item.name_en}", author="AdisBeauty")
+                            title=f"addisbeauty · {draw.item.name_en}", author="addisbeauty")
     label = {"locked": "Bidders list", "result": "Result & ranking"}[stage]
     page = _page(label, made, "")
     doc.build(story, onFirstPage=page, onLaterPages=page)

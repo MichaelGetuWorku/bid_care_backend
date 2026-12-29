@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrahead %}{{ block.super }}<link rel="icon" type="image/png" href="{% static 'brand/mark.png' %}">{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+  /* addisbeauty colours: plum #6B2D5C and white */
+  html:root, html[data-theme="light"], html[data-theme="dark"] {
+    --primary: #85396f; --secondary: #6b2d5c; --accent: #f6d9ea;
+    --header-bg: #6b2d5c; --header-color: #fff; --header-branding-color: #fff; --header-link-color: #fff;
+    --breadcrumbs-bg: #3d1834; --breadcrumbs-fg: #f6d9ea; --breadcrumbs-link-fg: #fff;
+    --button-bg: #6b2d5c; --button-hover-bg: #85396f; --default-button-bg: #3d1834; --default-button-hover-bg: #6b2d5c;
+    --object-tools-bg: #6b2d5c; --object-tools-hover-bg: #85396f;
+  }
+  html:root, html[data-theme="light"] { --link-fg: #6b2d5c; --link-hover-color: #3d1834; --link-selected-fg: #6b2d5c; --selected-row: #f6e6f1; }
+  html[data-theme="dark"] { --link-fg: #e7a9d0; --link-hover-color: #f6d9ea; --link-selected-fg: #e7a9d0; --selected-row: #4a2540; }
+  @media (prefers-color-scheme: dark) { html:root:not([data-theme="light"]) { --link-fg: #e7a9d0; --link-hover-color: #f6d9ea; --link-selected-fg: #e7a9d0; --selected-row: #4a2540; } }
+  #site-name img { height: 30px; vertical-align: middle; }
+  .module h2, .module caption, .inline-group h2 { background: #6b2d5c; color: #fff; }
+  .module caption a.section { color: #fff; }
+</style>
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}"><img src="{% static 'brand/logo-white.png' %}" alt="addisbeauty"></a></div>
+{% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}
